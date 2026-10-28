@@ -20,6 +20,7 @@ No credential values belong in profiles or results. The normal gateway can remai
 
 ```sh
 python3 -m sparkbench inspect --profile profiles/single.local.json
+python3 -m sparkbench check --profile profiles/single.local.json --output correctness.json
 python3 -m sparkbench run --profile profiles/single.local.json \
   --context-tokens 131072 --clients 1,2,4,8 \
   --prompt-tokens 8192 --output-tokens 256 --repeats 3 \
@@ -35,6 +36,8 @@ python3 -m sparkbench report runs/single-short/results.json \
 ```
 
 A profile describes the deployment you expect. It does not change the server.
+The `check` command tests exact text, simple arithmetic, and parsed tool arguments twice. It never executes a tool.
+These checks can detect a basic output or parser failure. They are not a model-quality evaluation.
 The suite checks actual container image IDs, tensor-parallel size, context, sequence slots, and whether speculative decoding was configured.
 It refuses a requested context larger than the running server supports.
 Requesting eight clients does not prove eight engine slots ran at once. Results retain requested clients and sampled running/waiting requests separately.
@@ -99,6 +102,8 @@ Use `profiles/cache-registry.example.json` as the allowlist for existing paths. 
 Give each cache an ID, kind, exact path, owner services, data-file patterns, and root device/inode identity.
 Use the same ledger in monitoring and cleanup. Inventory compiler caches separately from conversation caches.
 Model weights are not cleanup candidates.
+Use `kind: packed-model` for converted TensorFold weight files stored under a directory named `cache`.
+These large files are model data. The cleanup command inventories them and never removes them.
 
 ```sh
 python3 -m sparkbench cache inventory --registry caches.local.json
@@ -137,3 +142,10 @@ See [the experiment protocol](docs/protocol.md) for load steps, matched comparis
 
 This repository does not install GPU drivers, change authentication, stop unrelated services, or automatically deploy a runtime.
 Use separate deployment tools to drain requests and switch layouts. Record that transition and any rollback beside the run.
+
+The `systemd/` folder contains optional device-level maintenance templates.
+Replace the site paths and review the registry before installation.
+The service needs permission to remove only the registered derived cache data.
+It records inventory, planned bytes, removed bytes, and unresolved pressure in the system journal.
+It uses a small CPU and memory budget. A stopped/unknown owner check is required for every deletion.
+Do not enable overlapping cleanup timers for the same cache root.

@@ -27,6 +27,8 @@ def main(argv=None):
     run.add_argument('--with-image', action='store_true', help='Run one configured safe image job with each client group')
     run.add_argument('--output')
     inspect = sub.add_parser('inspect'); inspect.add_argument('--profile', required=True)
+    canary = sub.add_parser('check'); canary.add_argument('--profile', required=True)
+    canary.add_argument('--output')
     report = sub.add_parser('report'); report.add_argument('results', nargs='+'); report.add_argument('--output')
     caches = sub.add_parser('cache')
     caches.add_argument('action', choices=('inventory', 'plan', 'apply', 'maintain'))
@@ -68,7 +70,16 @@ def main(argv=None):
                 print(rendered, end='')
         else:
             profile = json.loads(Path(args.profile).read_text())
-            if args.command == 'inspect':
+            if args.command == 'check':
+                from .canary import check
+                data = check(profile)
+                rendered = json.dumps(data, indent=2)+'\n'
+                if args.output:
+                    Path(args.output).write_text(rendered)
+                else:
+                    print(rendered, end='')
+                return 0 if data['passed'] else 1
+            elif args.command == 'inspect':
                 print(json.dumps(snapshot(profile, backend_key(profile), full=True), indent=2))
             else:
                 directory = args.output or 'runs/'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')

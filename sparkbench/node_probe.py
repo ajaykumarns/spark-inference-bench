@@ -56,7 +56,7 @@ def probe(spec):
                 if part in SAFE_FLAGS and i+1 < len(argv):
                     flags[part] = argv[i+1]
             structured = {}
-            for flag in ('--kv-transfer-config', '--additional-config'):
+            for flag in ('--kv-transfer-config', '--additional-config', '--compilation-config'):
                 if flag in argv:
                     try:
                         value = json.loads(argv[argv.index(flag)+1])
@@ -65,7 +65,10 @@ def probe(spec):
                             structured[flag] = {'kv_connector': value.get('kv_connector'),
                                                 'spec_name': extra.get('spec_name'),
                                                 'cpu_bytes_to_use': extra.get('cpu_bytes_to_use'),
-                                                'block_size': extra.get('block_size')}
+                                                'block_size': extra.get('block_size'),
+                                                'blocks_per_chunk': extra.get('blocks_per_chunk')}
+                        elif flag == '--compilation-config':
+                            structured[flag] = {k: value[k] for k in ('mode', 'cudagraph_mode', 'cudagraph_capture_sizes', 'max_cudagraph_capture_size') if k in value}
                         else:
                             structured[flag] = {k: value[k] for k in ('ple_table_memory', 'gdn_decode_kernel') if k in value}
                     except (ValueError, IndexError):
@@ -73,6 +76,7 @@ def probe(spec):
             row = {'running': c['State']['Running'], 'started_at': c['State']['StartedAt'],
                    'image_id': c['Image'], 'restart_count': c['RestartCount'], 'runtime_flags': flags,
                    'speculative_config_present': '--speculative-config' in argv,
+                   'enforce_eager': '--enforce-eager' in argv,
                    'pid': c['State']['Pid'], 'structured_runtime_options': structured}
             pid = c['State']['Pid']
             if pid:

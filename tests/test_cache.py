@@ -85,6 +85,14 @@ class CacheTests(unittest.TestCase):
         self.old_file('compiled.bin'); self.data['entries'][0]['kind'] = 'compiler'; self.write()
         self.assertFalse(self.make_plan()['delete'])
 
+    def test_converted_bin_model_is_inventory_only(self):
+        p = self.old_file('rank0of2.bin')
+        self.data['entries'][0]['kind'] = 'packed-model'; self.write()
+        report = self.make_plan()
+        self.assertFalse(report['delete'])
+        self.assertGreater(report['inventory']['entries'][0]['allocated_bytes'], 0)
+        self.assertTrue(p.exists())
+
     def test_overlap_is_rejected(self):
         child = self.root/'child'; child.mkdir()
         self.data['entries'].append({**self.data['entries'][0], 'id': 'child', 'path': str(child)}); self.write()

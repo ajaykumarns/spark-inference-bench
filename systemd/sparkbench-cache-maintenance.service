@@ -1,0 +1,11 @@
+[Unit]
+Description=Inventory registered Spark caches and prune inactive derived data
+[Service]
+Type=oneshot
+WorkingDirectory=/home/spark-user/spark-cluster/tools/spark-inference-bench
+ExecStart=/usr/bin/python3 -m sparkbench cache maintain --registry /home/spark-user/spark-cluster/config/cache-ledger.local.json --apply-inactive
+Environment=PYTHONDONTWRITEBYTECODE=1
+Nice=10
+CPUQuota=10%
+MemoryMax=256M
+RuntimeMaxSec=600

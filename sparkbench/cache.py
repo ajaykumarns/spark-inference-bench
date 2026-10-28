@@ -48,7 +48,7 @@ def load_registry(path):
         if any(resolved.is_relative_to(p) or p.is_relative_to(resolved) for p in paths):
             raise ValueError('Overlapping cache roots would be counted twice')
         paths.append(resolved)
-        if not entry.get('owner_units') or entry.get('kind') not in ('kv', 'compiler'):
+        if not entry.get('owner_units') or entry.get('kind') not in ('kv', 'compiler', 'packed-model'):
             raise ValueError('Every cache needs an owner and a kind')
         if entry['kind'] == 'kv' and not entry.get('file_globs'):
             raise ValueError('KV cache needs explicit data-file patterns')
