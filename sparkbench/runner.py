@@ -47,6 +47,9 @@ def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repe
     delays = {int(k): float(v) for k, v in profile.get('client_start_delays_s', {}).items()}
     if any(k < 1 or k > 128 or not math.isfinite(v) or not 0 <= v <= 300 for k, v in delays.items()):
         raise ValueError('Client start delays must be finite values from 0 to 300 seconds')
+    output_limits = {int(k): v for k, v in profile.get('client_output_token_limits', {}).items()}
+    if any(k < 1 or k > 128 or type(v) is not int or v < 1 or v+prompt_tokens > context_tokens for k, v in output_limits.items()):
+        raise ValueError('Per-client output limits must be positive integers within the context budget')
     if repeats < 1 or output_tokens < 1 or prompt_tokens+output_tokens > context_tokens:
         raise ValueError('Invalid repeats or token budget')
     if restart and not profile.get('restart_commands'):
@@ -99,6 +102,7 @@ def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repe
               'with_image': with_image,
               'history_fit': history_fit,
               'client_start_delays_s': delays,
+              'client_output_token_limits': output_limits,
               'corpus_kind': 'private-external' if corpus_path else 'deterministic-synthetic',
               'corpus_metadata': corpus, 'rounds': [], 'restart': None}
     revision = subprocess.run(['git', '-C', str(Path(__file__).resolve().parent.parent), 'rev-parse', 'HEAD'],
@@ -113,7 +117,7 @@ def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repe
             selected = []
             for i, body in enumerate(bodies[:concurrency]):
                 b = {**body, 'model': profile['model'], 'stream': True,
-                     'stream_options': {'include_usage': True}, 'max_tokens': output_tokens, 'temperature': 0}
+                     'stream_options': {'include_usage': True}, 'max_tokens': output_limits.get(i+1, output_tokens), 'temperature': 0}
                 if cache_mode == 'fresh-namespace':
                     b['cache_salt'] = namespace+'-'+str(i)
                 if not corpus_path:
@@ -143,7 +147,8 @@ def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repe
                         time.sleep(delay)
                     submitted_at = time.time()
                     row = stream_request(profile['endpoint'], selected[i], timeout=profile.get('request_timeout_s', 900))
-                    return {'client': i+1, 'submitted_at': submitted_at, 'submission_delay_s': delay, **row}
+                    return {'client': i+1, 'submitted_at': submitted_at, 'submission_delay_s': delay,
+                            'output_token_limit': selected[i]['max_tokens'], **row}
                 t = time.monotonic()
                 image_result = None
                 def image_job():

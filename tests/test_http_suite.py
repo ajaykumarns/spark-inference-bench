@@ -14,7 +14,7 @@ from sparkbench.runner import execute
 class HttpSuiteTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name); self.active = 0; self.peak = 0; self.seen = set(); self.lock = threading.Lock()
+        self.root = Path(self.tmp.name); self.active = 0; self.peak = 0; self.seen = set(); self.lock = threading.Lock(); self.received_limits = []
         case = self
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *_):
@@ -28,6 +28,7 @@ class HttpSuiteTests(unittest.TestCase):
                     self.send_response(200); self.send_header('Content-Length', str(len(payload))); self.end_headers(); self.wfile.write(payload)
                     return
                 with case.lock:
+                    case.received_limits.append(body['max_tokens'])
                     case.active += 1; case.peak = max(case.peak, case.active)
                     key = (body.get('cache_salt'), json.dumps(body['messages'], sort_keys=True))
                     cached = key in case.seen; case.seen.add(key)
@@ -87,6 +88,12 @@ class HttpSuiteTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run')
         self.assertEqual(self.peak, 0)
+
+    def test_probe_can_have_a_larger_output_budget(self):
+        self.profile['client_output_token_limits'] = {'3': 128}
+        d = execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run')
+        self.assertEqual(sorted(self.received_limits), [32, 32, 32, 32, 128, 128])
+        self.assertEqual(d['rounds'][0]['requests'][2]['output_token_limit'], 128)
 
     def test_repeated_private_history_is_refused(self):
         body = {'messages': [{'role': 'user', 'content': 'same'}]}

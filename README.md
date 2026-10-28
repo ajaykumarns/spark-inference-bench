@@ -83,6 +83,7 @@ This means eight background clients plus one probe. The default target stays eig
 The probe starts two seconds after the common start signal. Its reported request latency excludes that deliberate delay.
 The group wall time includes the delay. Results retain submission times so you can check overlap with engine samples.
 The corpus can contain different input lengths. The input budget is a ceiling, not padding.
+Set `client_output_token_limits` to `{"9": 1024}` if the probe needs a longer answer while each background request keeps the normal output limit.
 
 ## Measurements
 
