@@ -19,6 +19,8 @@ class HttpSuiteTests(unittest.TestCase):
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *_):
                 pass
+            def do_GET(self):
+                self.send_response(200); self.send_header('Content-Length', '0'); self.end_headers()
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 if self.path == '/tokenize':
@@ -87,6 +89,14 @@ class HttpSuiteTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run', restart=True)
         self.assertEqual(self.peak, 0)
+
+    def test_restart_accepts_empty_successful_health_response(self):
+        self.profile['restart_commands'] = [[sys.executable, '-c', 'pass']]
+        self.profile['health_endpoint'] = self.profile['endpoint'].removesuffix('/chat')+'/health'
+        d = execute(self.profile, [1], 4096, 64, 32, 1, self.root/'run', restart=True)
+        self.assertEqual(d['rounds'][-1]['phase'], 'after-engine-restart')
+        self.assertEqual(d['rounds'][-1]['summary']['successes'], 1)
+        self.assertIsNotNone(d['restart'])
 
     def test_mixed_job_keeps_language_and_combined_time_separate(self):
         script = ('import json,os,time;time.sleep(.3);print(json.dumps({"status":"success",'

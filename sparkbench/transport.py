@@ -10,7 +10,8 @@ def request_json(url, body=None, key=None, timeout=30):
         headers['Authorization'] = 'Bearer '+key
     req = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as response:
-        return json.load(response)
+        raw = response.read()
+        return json.loads(raw) if raw else {}
 
 
 def parse_stream(lines, started, clock=time.monotonic):
