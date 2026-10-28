@@ -78,6 +78,11 @@ def probe(spec):
                    'speculative_config_present': '--speculative-config' in argv,
                    'enforce_eager': '--enforce-eager' in argv,
                    'pid': c['State']['Pid'], 'structured_runtime_options': structured}
+            limits = c.get('HostConfig', {})
+            row['host_limits'] = {k: limits.get(k) for k in ('Memory', 'MemorySwap', 'IpcMode', 'ShmSize')}
+            allowed_env = {'PYTORCH_ALLOC_CONF', 'VLLM_SSM_CONV_STATE_LAYOUT', 'VLLM_PLE_TABLE_MEMORY'}
+            row['memory_environment'] = dict(v.split('=', 1) for v in c['Config'].get('Env', [])
+                                             if '=' in v and v.split('=', 1)[0] in allowed_env)
             pid = c['State']['Pid']
             if pid:
                 cg_lines = Path(f'/proc/{pid}/cgroup').read_text().splitlines()
@@ -105,7 +110,7 @@ def probe(spec):
         except Exception as error:
             d['cache_metrics_error'] = type(error).__name__
     try:
-        p = subprocess.run(['nvidia-smi', '--query-gpu=name,temperature.gpu,power.draw,utilization.gpu',
+        p = subprocess.run(['nvidia-smi', '--query-gpu=name,driver_version,temperature.gpu,power.draw,utilization.gpu',
                             '--format=csv,noheader,nounits'], capture_output=True, text=True, timeout=5)
         d['gpu'] = p.stdout.strip() if p.returncode == 0 else None
     except OSError:

@@ -89,11 +89,13 @@ Each run writes `results.json` and raw `samples.jsonl`. Reports include:
 - Sampled engine running/waiting requests, preemptions, and all raw engine counters. Counter resets are marked.
 - Per-device available RAM, swap activity, memory pressure, CPU/load, disk I/O counters, temperature, power, and GPU utilization.
 - Container image IDs, startup times, sequence/cache/batch settings, cgroup memory, cache file counts, logical bytes, allocated bytes, and SSD free space.
+- Container RAM limits, shared-memory namespace and size, approved memory environment options, and GPU driver version.
 
 Available CPU RAM and GPU allocations can overlap on unified-memory hardware. Do not add them.
 A sampled minimum is not a hardware guarantee. Missing node measurements or a memory-floor breach stop subsequent rounds.
 The suite does not kill a shared engine. Deployment profiling needs its own engine-specific memory guard.
 Private prompt bodies, response text, tool arguments, and authorization headers are not written to results.
+Timings cover the request from this test client through the configured gateway. They exclude Hermes tool execution and message delivery.
 
 Small samples do not establish reliable p95 or p99 latency. Use enough repetitions for your decision.
 Output lengths can differ even at temperature zero. Compare token counts and generation rates along with response times.
