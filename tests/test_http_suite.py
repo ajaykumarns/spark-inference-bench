@@ -73,6 +73,21 @@ class HttpSuiteTests(unittest.TestCase):
         execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run', p)
         self.assertNotIn('PRIVATE-PROMPT', (self.root/'run/results.json').read_text())
 
+    def test_foreground_probe_starts_after_background_clients(self):
+        self.profile['client_start_delays_s'] = {'3': .05}
+        d = execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run')
+        self.assertEqual(self.peak, 3)
+        for r in d['rounds']:
+            rows = r['requests']
+            self.assertGreaterEqual(rows[2]['submitted_at']-max(x['submitted_at'] for x in rows[:2]), .04)
+            self.assertEqual(rows[2]['submission_delay_s'], .05)
+
+    def test_invalid_probe_delay_refuses_before_requests(self):
+        self.profile['client_start_delays_s'] = {'3': float('nan')}
+        with self.assertRaises(ValueError):
+            execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run')
+        self.assertEqual(self.peak, 0)
+
     def test_repeated_private_history_is_refused(self):
         body = {'messages': [{'role': 'user', 'content': 'same'}]}
         p = self.root/'private.json'; p.write_text(json.dumps([body]*3))

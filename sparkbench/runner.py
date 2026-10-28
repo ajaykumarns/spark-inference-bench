@@ -2,6 +2,7 @@ import concurrent.futures
 import datetime
 import hashlib
 import json
+import math
 import os
 import subprocess
 import threading
@@ -43,6 +44,9 @@ def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repe
             corpus_path=None, cache_mode='fresh-namespace', restart=False, seed=17, with_image=False, history_fit='recent-turns'):
     if not clients or any(n < 1 or n > 128 for n in clients):
         raise ValueError('Client counts must be between 1 and 128')
+    delays = {int(k): float(v) for k, v in profile.get('client_start_delays_s', {}).items()}
+    if any(k < 1 or k > 128 or not math.isfinite(v) or not 0 <= v <= 300 for k, v in delays.items()):
+        raise ValueError('Client start delays must be finite values from 0 to 300 seconds')
     if repeats < 1 or output_tokens < 1 or prompt_tokens+output_tokens > context_tokens:
         raise ValueError('Invalid repeats or token budget')
     if restart and not profile.get('restart_commands'):
@@ -94,6 +98,7 @@ def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repe
               'repeats': repeats, 'cache_mode': cache_mode, 'actual_runtime': actual, 'before': before,
               'with_image': with_image,
               'history_fit': history_fit,
+              'client_start_delays_s': delays,
               'corpus_kind': 'private-external' if corpus_path else 'deterministic-synthetic',
               'corpus_metadata': corpus, 'rounds': [], 'restart': None}
     revision = subprocess.run(['git', '-C', str(Path(__file__).resolve().parent.parent), 'rev-parse', 'HEAD'],
@@ -133,8 +138,12 @@ def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repe
                 barrier = threading.Barrier(concurrency+int(with_image))
                 def one(i):
                     barrier.wait()
+                    delay = delays.get(i+1, 0)
+                    if delay:
+                        time.sleep(delay)
+                    submitted_at = time.time()
                     row = stream_request(profile['endpoint'], selected[i], timeout=profile.get('request_timeout_s', 900))
-                    return {'client': i+1, **row}
+                    return {'client': i+1, 'submitted_at': submitted_at, 'submission_delay_s': delay, **row}
                 t = time.monotonic()
                 image_result = None
                 def image_job():

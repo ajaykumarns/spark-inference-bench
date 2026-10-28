@@ -77,6 +77,13 @@ For a fair layout comparison, use the same input budget and the same private cor
 Run a separate full-context dual-device case if you want to measure its larger capacity.
 Request timings cannot be compared as pure topology effects if the serving image or cache backend also changes.
 
+For a foreground short-thread probe during eight long requests, prepare an external corpus with the eight long bodies first and the short body ninth.
+Set `client_start_delays_s` to `{"9": 2}` in a local profile, then use `--clients 9`.
+This means eight background clients plus one probe. The default target stays eight.
+The probe starts two seconds after the common start signal. Its reported request latency excludes that deliberate delay.
+The group wall time includes the delay. Results retain submission times so you can check overlap with engine samples.
+The corpus can contain different input lengths. The input budget is a ceiling, not padding.
+
 ## Measurements
 
 Each run writes `results.json` and raw `samples.jsonl`. Reports include:
