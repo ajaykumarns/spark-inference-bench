@@ -1,5 +1,6 @@
 import concurrent.futures
 import datetime
+import hashlib
 import json
 import os
 import subprocess
@@ -39,7 +40,7 @@ def token_counter(profile, key):
 
 
 def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repeats, directory,
-            corpus_path=None, cache_mode='fresh-namespace', restart=False, seed=17, with_image=False):
+            corpus_path=None, cache_mode='fresh-namespace', restart=False, seed=17, with_image=False, history_fit='recent-turns'):
     if not clients or any(n < 1 or n > 128 for n in clients):
         raise ValueError('Client counts must be between 1 and 128')
     if repeats < 1 or output_tokens < 1 or prompt_tokens+output_tokens > context_tokens:
@@ -78,8 +79,11 @@ def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repe
         if len({json.dumps(b.get('messages'), sort_keys=True) for b in source[:max(clients)]}) != max(clients):
             raise ValueError('The private corpus repeats a conversation')
         for body in source[:max(clients)]:
-            b, metadata = fit_private_body(body, prompt_tokens, count)
+            b, metadata = fit_private_body(body, prompt_tokens, count, history_fit)
+            metadata['prepared_sha256'] = hashlib.sha256(json.dumps(b, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
             bodies.append(b); corpus.append(metadata)
+        if len({m['prepared_sha256'] for m in corpus}) != len(corpus):
+            raise ValueError('History fitting produced repeated conversations')
     else:
         for i in range(max(clients)):
             body, metadata = calibrated_synthetic(i, prompt_tokens, seed, count)
@@ -89,6 +93,7 @@ def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repe
               'context_tokens': context_tokens, 'prompt_token_budget': prompt_tokens, 'output_token_limit': output_tokens,
               'repeats': repeats, 'cache_mode': cache_mode, 'actual_runtime': actual, 'before': before,
               'with_image': with_image,
+              'history_fit': history_fit,
               'corpus_kind': 'private-external' if corpus_path else 'deterministic-synthetic',
               'corpus_metadata': corpus, 'rounds': [], 'restart': None}
     revision = subprocess.run(['git', '-C', str(Path(__file__).resolve().parent.parent), 'rev-parse', 'HEAD'],

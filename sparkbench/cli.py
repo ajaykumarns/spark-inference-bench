@@ -22,6 +22,8 @@ def main(argv=None):
     run.add_argument('--repeats', type=int, default=3)
     run.add_argument('--seed', type=int, default=17)
     run.add_argument('--corpus', help='External private JSON payload list. Never copied into results.')
+    run.add_argument('--history-fit', choices=('recent-turns', 'prefix'), default='recent-turns',
+                     help='Keep recent whole turns, or an earlier complete point in the real thread')
     run.add_argument('--cache-mode', choices=('fresh-namespace', 'observed'), default='fresh-namespace')
     run.add_argument('--allow-restart', action='store_true', help='Run explicit profile restart commands and test disk reuse')
     run.add_argument('--with-image', action='store_true', help='Run one configured safe image job with each client group')
@@ -86,7 +88,7 @@ def main(argv=None):
                 data = execute(profile, [int(x) for x in args.clients.split(',')],
                                args.context_tokens or profile['context_tokens'], args.prompt_tokens,
                                args.output_tokens, args.repeats, directory, args.corpus,
-                               args.cache_mode, args.allow_restart, args.seed, args.with_image)
+                               args.cache_mode, args.allow_restart, args.seed, args.with_image, args.history_fit)
                 print(json.dumps({'results': str(Path(directory).resolve()), 'rounds': len(data['rounds'])}))
                 if data.get('stopped_for_memory_or_missing_telemetry') or data.get('stopped_for_image_failure') or any(r['summary']['failures'] for r in data['rounds']):
                     return 1

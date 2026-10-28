@@ -70,6 +70,9 @@ python3 -m sparkbench run --profile profiles/single.local.json \
 
 The suite rejects repeated histories. If a thread is too large, it keeps initial system instructions and the longest suffix that starts at a user message.
 This preserves subsequent tool-call groups. It refuses a latest turn that cannot fit. It records how much history was removed.
+If one user turn and its tool results already exceed the context, use `--history-fit prefix` explicitly.
+This keeps an earlier complete point in each real conversation. It preserves whole messages and complete tool-call groups.
+Results label this choice. It does not test the latest full thread or model-based summarization.
 For a fair layout comparison, use the same input budget and the same private corpus in both profiles.
 Run a separate full-context dual-device case if you want to measure its larger capacity.
 Request timings cannot be compared as pure topology effects if the serving image or cache backend also changes.

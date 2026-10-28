@@ -8,4 +8,4 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 Nice=10
 CPUQuota=10%
 MemoryMax=256M
-RuntimeMaxSec=600
+TimeoutStartSec=600

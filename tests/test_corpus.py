@@ -24,3 +24,17 @@ class CorpusTests(unittest.TestCase):
     def test_oversized_latest_turn_refuses_silent_text_loss(self):
         with self.assertRaises(ValueError):
             fit_private_body({'messages': [{'role': 'user', 'content': 'long'}]}, 10, lambda _: 100)
+
+    def test_prefix_keeps_complete_parallel_tool_group_without_cutting_text(self):
+        body = {'messages': [{'role': 'system', 'content': 'system'}, {'role': 'user', 'content': 'request'},
+                {'role': 'assistant', 'tool_calls': [{'id': 'a'}, {'id': 'b'}]},
+                {'role': 'tool', 'tool_call_id': 'a', 'content': 'short'},
+                {'role': 'tool', 'tool_call_id': 'b', 'content': 'large '*100},
+                {'role': 'user', 'content': 'next'}]}
+        count = lambda b: sum(len(m.get('content', '').split())+1 for m in b['messages'])
+        b, meta = fit_private_body(body, 10, count, 'prefix')
+        self.assertEqual(b['messages'], body['messages'][:2])
+        self.assertTrue(meta['retained_earlier_point_in_same_thread'])
+        b, meta = fit_private_body(body, count(body)-1, count, 'prefix')
+        self.assertEqual(b['messages'][-1]['tool_call_id'], 'b')
+        self.assertEqual(b['messages'][-1]['content'], 'large '*100)
