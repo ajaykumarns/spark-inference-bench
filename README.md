@@ -1,0 +1,139 @@
+# Spark inference bench
+
+Measure one or two DGX Sparks with the same test program. Keep model deployment separate from measurement.
+The default target is **eight concurrent clients**. Client count, model context, input size, output limit, and repeats are configurable.
+128k means 131,072 tokens. 256k means 262,144 tokens.
+
+## Run
+
+Use Python 3.11 or later. The suite uses the standard library. Run it on the head Spark so private histories and backend credentials can stay there.
+
+```sh
+python3 -m unittest discover -s tests -v
+cp profiles/single.example.json profiles/single.local.json
+cp profiles/dual.example.json profiles/dual.local.json
+```
+
+Edit the local copies for your hostnames, existing backend credential file, model directories, and container names.
+The `*.local.json`, `private/`, `runs/`, and environment files are ignored by Git.
+No credential values belong in profiles or results. The normal gateway can remain keyless.
+
+```sh
+python3 -m sparkbench inspect --profile profiles/single.local.json
+python3 -m sparkbench run --profile profiles/single.local.json \
+  --context-tokens 131072 --clients 1,2,4,8 \
+  --prompt-tokens 8192 --output-tokens 256 --repeats 3 \
+  --output runs/single-short
+
+python3 -m sparkbench run --profile profiles/dual.local.json \
+  --context-tokens 262144 --clients 1,2,4,8 \
+  --prompt-tokens 8192 --output-tokens 256 --repeats 3 \
+  --output runs/dual-short
+
+python3 -m sparkbench report runs/single-short/results.json \
+  runs/dual-short/results.json --output comparison.csv
+```
+
+A profile describes the deployment you expect. It does not change the server.
+The suite checks actual container image IDs, tensor-parallel size, context, sequence slots, and whether speculative decoding was configured.
+It refuses a requested context larger than the running server supports.
+Requesting eight clients does not prove eight engine slots ran at once. Results retain requested clients and sampled running/waiting requests separately.
+
+## Workloads and cache conditions
+
+Synthetic workloads use a fixed generator seed and different histories for every client. The tokenizer API calibrates input length.
+`--prompt-tokens` is an input budget. `--output-tokens` is a separate generation limit.
+Their sum must fit `--context-tokens`.
+
+The default `fresh-namespace` mode assigns a new cache salt to each client for the first pass. Repeats use exactly the same bodies and salts.
+It does not clear another client's cache or drop the operating system page cache.
+`--cache-mode observed` preserves the existing cache namespace. A first pass can then be warm; check measured reuse.
+A cache hit alone does not prove SSD reuse.
+
+For a disk-restore test, define explicit argv arrays under `restart_commands` in the local profile.
+Use `--allow-restart` only when a restart is authorized. The suite never restarts by default.
+The restart duration is reported separately from request latency. Check secondary-tier read counters to prove disk restoration.
+Use different cache namespaces for incompatible model revisions, tensor layouts, cache dtypes, and cache backends.
+Do not create a new SSD directory for every test run. Cache salts distinguish test inputs inside the existing namespace.
+
+For real threads, keep the private JSON payload list outside Git and outside the report directory:
+
+```sh
+python3 -m sparkbench run --profile profiles/single.local.json \
+  --clients 8 --context-tokens 131072 --prompt-tokens 118000 \
+  --output-tokens 512 --repeats 3 --corpus /private/path/eight-threads.json \
+  --output runs/single-real
+```
+
+The suite rejects repeated histories. If a thread is too large, it keeps initial system instructions and the longest suffix that starts at a user message.
+This preserves subsequent tool-call groups. It refuses a latest turn that cannot fit. It records how much history was removed.
+For a fair layout comparison, use the same input budget and the same private corpus in both profiles.
+Run a separate full-context dual-device case if you want to measure its larger capacity.
+Request timings cannot be compared as pure topology effects if the serving image or cache backend also changes.
+
+## Measurements
+
+Each run writes `results.json` and raw `samples.jsonl`. Reports include:
+
+- First streamed token, including reasoning; first visible text; first text or tool call; total response time.
+- Median, p90, p95, worst value, successes, failures, HTTP status, finish reason, and token counts.
+- Estimated generation tokens/s and time per output token; aggregate output tokens per wall second.
+- Stream-chunk gaps. These are not exact per-token gaps when a stream chunk contains several tokens.
+- Token-weighted prompt reuse. Cache hit/miss, I/O, eviction, and allocation counters remain in raw metrics when the backend exposes them.
+- Sampled engine running/waiting requests, preemptions, and all raw engine counters. Counter resets are marked.
+- Per-device available RAM, swap activity, memory pressure, CPU/load, disk I/O counters, temperature, power, and GPU utilization.
+- Container image IDs, startup times, sequence/cache/batch settings, cgroup memory, cache file counts, logical bytes, allocated bytes, and SSD free space.
+
+Available CPU RAM and GPU allocations can overlap on unified-memory hardware. Do not add them.
+A sampled minimum is not a hardware guarantee. Missing node measurements or a memory-floor breach stop subsequent rounds.
+The suite does not kill a shared engine. Deployment profiling needs its own engine-specific memory guard.
+Private prompt bodies, response text, tool arguments, and authorization headers are not written to results.
+
+Small samples do not establish reliable p95 or p99 latency. Use enough repetitions for your decision.
+Output lengths can differ even at temperature zero. Compare token counts and generation rates along with response times.
+Cold model startup, cold prefix processing, warm GPU reuse, and SSD restoration are different conditions.
+
+## One cache ledger per device
+
+Use `profiles/cache-registry.example.json` as the allowlist for existing paths. Do not move or copy caches just to register them.
+Give each cache an ID, kind, exact path, owner services, data-file patterns, and root device/inode identity.
+Use the same ledger in monitoring and cleanup. Inventory compiler caches separately from conversation caches.
+Model weights are not cleanup candidates.
+
+```sh
+python3 -m sparkbench cache inventory --registry caches.local.json
+python3 -m sparkbench cache plan --registry caches.local.json --output cleanup-plan.json
+# Review the exact files and byte counts first.
+python3 -m sparkbench cache apply --registry caches.local.json --plan-file cleanup-plan.json
+```
+
+The example policy has a 512 GiB **total managed KV-cache budget per device**.
+Cleanup starts at 80% of that cache budget and aims for 60%.
+The separate 128 GiB filesystem-free reserve can also trigger cleanup.
+Inactive files older than seven days are eligible even below the size threshold.
+These percentages refer to managed cache bytes, not the whole SSD.
+
+Cleanup skips every active or unknown owner. It never clears model weights or compiler caches.
+Apply requires a recent exact plan, unchanged registry, unchanged files, and inactive owners.
+Symlinks and paths outside registered roots are refused. Changed files abort before the first deletion.
+The active LMCache backend has its own capacity policy. An inactive-only maintenance plan is not a hard quota for a running writer.
+The built-in B12X filesystem tier needs an external retention policy; do not claim it has an engine-enforced size cap.
+All unresolved pressure and skipped active caches remain visible in the plan.
+
+For an authorized scheduled maintenance job, use:
+
+```sh
+python3 -m sparkbench cache maintain --registry caches.local.json --apply-inactive
+```
+
+Without `--apply-inactive`, `maintain` only reports. The same inactive-owner, path, and fingerprint checks apply.
+Use one device-level maintenance timer rather than one timer per experiment.
+The command cannot enforce a hard capacity bound on a writer that stays active. Its report exposes unresolved pressure.
+Use a backend quota for active writers or schedule a controlled idle maintenance period.
+
+See [the experiment protocol](docs/protocol.md) for load steps, matched comparisons, and mixed image tests.
+
+## Scope
+
+This repository does not install GPU drivers, change authentication, stop unrelated services, or automatically deploy a runtime.
+Use separate deployment tools to drain requests and switch layouts. Record that transition and any rollback beside the run.

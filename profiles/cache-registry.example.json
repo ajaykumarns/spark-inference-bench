@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "allowed_base": "/home/spark-user/spark-cluster",
+  "budget_gib": 512,
+  "high_watermark": 0.8,
+  "low_watermark": 0.6,
+  "minimum_free_gib": 128,
+  "max_age_hours": 168,
+  "entries": [
+    {
+      "id": "flash-dual-rank0",
+      "kind": "kv",
+      "path": "/home/spark-user/spark-cluster/vllm-lmcache-20261028/kv",
+      "owner_units": [
+        "garuda-flash-lmcache.service"
+      ],
+      "file_globs": [
+        "*.data"
+      ],
+      "cleanup_mode": "backend_lru_while_active_inactive_maintenance"
+    },
+    {
+      "id": "flash-single-native",
+      "kind": "kv",
+      "path": "/home/spark-user/spark-cluster/split-topology-20261028/native-kv",
+      "owner_units": [
+        "garuda-flash-single.service"
+      ],
+      "file_globs": [
+        "*.bin",
+        "*.tmp"
+      ],
+      "cleanup_mode": "inactive_only"
+    },
+    {
+      "id": "flash-single-compiler",
+      "kind": "compiler",
+      "path": "/home/spark-user/spark-cluster/split-topology-20261028/compile-cache",
+      "owner_units": [
+        "garuda-flash-single.service"
+      ]
+    }
+  ]
+}

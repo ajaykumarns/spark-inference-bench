@@ -1,0 +1,39 @@
+{
+  "name": "single-128k",
+  "topology": "single",
+  "tensor_parallel_size": 1,
+  "context_tokens": 131072,
+  "model": "garuda/qwen3.8-flash-next",
+  "tokenizer_model": "qwen3.8-flash-next",
+  "endpoint": "http://spark01:8080/v1/chat/completions",
+  "tokenize_endpoint": "http://10.100.0.2:8001/tokenize",
+  "metrics_endpoint": "http://10.100.0.2:8001/metrics",
+  "health_endpoint": "http://10.100.0.2:8001/health",
+  "backend_key_file": "/home/spark-user/spark-cluster/vllm/api.env",
+  "request_timeout_s": 1200,
+  "sample_interval_s": 2,
+  "nodes": [
+    {
+      "id": "spark01",
+      "local": true,
+      "minimum_available_gib": 12,
+      "containers": [
+        "garuda-flash-vllm-single"
+      ],
+      "caches": [
+        {
+          "id": "flash-single-native",
+          "path": "/home/spark-user/spark-cluster/split-topology-20261028/native-kv"
+        }
+      ],
+      "model_path": "/home/spark-user/spark-cluster/models/qwen3.8-flash-next-nvfp4-dual"
+    },
+    {
+      "id": "spark02",
+      "ssh": "spark02",
+      "minimum_available_gib": 10,
+      "containers": [],
+      "caches": []
+    }
+  ]
+}

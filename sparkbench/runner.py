@@ -1,0 +1,179 @@
+import concurrent.futures
+import datetime
+import json
+import os
+import subprocess
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from . import __version__
+from .corpus import calibrated_synthetic, fit_private_body
+from .metrics import counter_delta, family_sum, summarize
+from .telemetry import Monitor, snapshot
+from .transport import request_json, stream_request
+
+
+def backend_key(profile):
+    if profile.get('backend_key_env'):
+        return os.environ.get(profile['backend_key_env'])
+    if profile.get('backend_key_file'):
+        for line in Path(profile['backend_key_file']).expanduser().read_text().splitlines():
+            if line.startswith('VLLM_API_KEY='):
+                return line.split('=', 1)[1].strip().strip('\"\'')
+        raise ValueError('Backend key file has no VLLM_API_KEY entry')
+    return None
+
+
+def token_counter(profile, key):
+    def count(body):
+        payload = {k: v for k, v in body.items() if k in ('messages', 'tools', 'tool_choice')}
+        payload.update(model=profile.get('tokenizer_model', profile['model'].split('/')[-1]), add_generation_prompt=True)
+        data = request_json(profile['tokenize_endpoint'], payload, key, timeout=60)
+        value = data.get('count')
+        if value is None:
+            value = len(data['tokens'])
+        return value
+    return count
+
+
+def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repeats, directory,
+            corpus_path=None, cache_mode='fresh-namespace', restart=False, seed=17, with_image=False):
+    if not clients or any(n < 1 or n > 128 for n in clients):
+        raise ValueError('Client counts must be between 1 and 128')
+    if repeats < 1 or output_tokens < 1 or prompt_tokens+output_tokens > context_tokens:
+        raise ValueError('Invalid repeats or token budget')
+    if restart and not profile.get('restart_commands'):
+        raise ValueError('Disk-restore test needs explicit restart commands; no requests submitted')
+    if with_image and not (profile.get('image_command') and profile.get('image_endpoint')):
+        raise ValueError('Mixed test needs an explicit safe image command and endpoint')
+    directory = Path(directory); directory.mkdir(parents=True, exist_ok=False)
+    key = backend_key(profile)
+    before = snapshot(profile, key, full=True)
+    actual = []
+    for node in before['nodes'].values():
+        if node.get('error'):
+            raise RuntimeError('A node could not be measured; no requests submitted')
+        for container in node.get('containers', {}).values():
+            flags = container.get('runtime_flags', {})
+            if container.get('running') and flags.get('--max-model-len'):
+                actual.append({'context': int(flags['--max-model-len']),
+                               'tp': int(flags.get('--tensor-parallel-size', 1)),
+                               'max_sequences': int(flags['--max-num-seqs']),
+                               'image_id': container['image_id'],
+                               'mtp_configured': container['speculative_config_present']})
+    if not actual or any(x['context'] < context_tokens or x['tp'] != profile['tensor_parallel_size'] or x['mtp_configured'] for x in actual):
+        raise ValueError('Live topology/context/MTP settings do not match this profile')
+    for node in profile['nodes']:
+        mem = before['nodes'][node['id']]['memory_bytes']['MemAvailable']/2**30
+        if mem < node.get('minimum_available_gib', 10):
+            raise RuntimeError('Available RAM is below the profile floor; no requests submitted')
+    count = token_counter(profile, key)
+    bodies = []; corpus = []
+    if corpus_path:
+        source = json.loads(Path(corpus_path).read_text())
+        if len(source) < max(clients):
+            raise ValueError('The private corpus has fewer distinct clients than requested')
+        if len({json.dumps(b.get('messages'), sort_keys=True) for b in source[:max(clients)]}) != max(clients):
+            raise ValueError('The private corpus repeats a conversation')
+        for body in source[:max(clients)]:
+            b, metadata = fit_private_body(body, prompt_tokens, count)
+            bodies.append(b); corpus.append(metadata)
+    else:
+        for i in range(max(clients)):
+            body, metadata = calibrated_synthetic(i, prompt_tokens, seed, count)
+            bodies.append(body); corpus.append(metadata)
+    report = {'suite_version': __version__, 'started_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              'profile': profile['name'], 'topology': profile['topology'], 'target_clients': clients,
+              'context_tokens': context_tokens, 'prompt_token_budget': prompt_tokens, 'output_token_limit': output_tokens,
+              'repeats': repeats, 'cache_mode': cache_mode, 'actual_runtime': actual, 'before': before,
+              'with_image': with_image,
+              'corpus_kind': 'private-external' if corpus_path else 'deterministic-synthetic',
+              'corpus_metadata': corpus, 'rounds': [], 'restart': None}
+    revision = subprocess.run(['git', '-C', str(Path(__file__).resolve().parent.parent), 'rev-parse', 'HEAD'],
+                              capture_output=True, text=True)
+    report['suite_git_commit'] = revision.stdout.strip() if revision.returncode == 0 else None
+    def save():
+        (directory/'results.json').write_text(json.dumps(report, indent=2)+'\n')
+    save()
+    with Monitor(profile, key, directory/'samples.jsonl', profile.get('sample_interval_s', 2)) as monitor:
+        for concurrency in clients:
+            namespace = uuid.uuid4().hex
+            selected = []
+            for i, body in enumerate(bodies[:concurrency]):
+                b = {**body, 'model': profile['model'], 'stream': True,
+                     'stream_options': {'include_usage': True}, 'max_tokens': output_tokens, 'temperature': 0}
+                if cache_mode == 'fresh-namespace':
+                    b['cache_salt'] = namespace+'-'+str(i)
+                if not corpus_path:
+                    b['chat_template_kwargs'] = {'enable_thinking': False}
+                selected.append(b)
+            phases = ['first-pass']+['repeat-'+str(i+1) for i in range(repeats)]
+            if restart:
+                phases.append('after-engine-restart')
+            for phase in phases:
+                if monitor.unsafe.is_set():
+                    report['stopped_for_memory_or_missing_telemetry'] = True; save(); return report
+                if phase == 'after-engine-restart':
+                    commands = profile.get('restart_commands')
+                    if not commands:
+                        raise ValueError('No explicit restart commands configured')
+                    t = time.monotonic()
+                    for command in commands:
+                        subprocess.run(command, check=True, timeout=1800, stdout=subprocess.DEVNULL)
+                    request_json(profile['health_endpoint'], key=key, timeout=1800)
+                    report['restart'] = {'seconds': time.monotonic()-t, 'not_included_in_request_latency': True}
+                baseline = snapshot(profile, key, full=False)
+                barrier = threading.Barrier(concurrency+int(with_image))
+                def one(i):
+                    barrier.wait()
+                    row = stream_request(profile['endpoint'], selected[i], timeout=profile.get('request_timeout_s', 900))
+                    return {'client': i+1, **row}
+                t = time.monotonic()
+                image_result = None
+                def image_job():
+                    request_id = str(uuid.uuid4()); barrier.wait(); started = time.monotonic()
+                    env = dict(os.environ, SPARKBENCH_IMAGE_REQUEST_ID=request_id)
+                    try:
+                        process = subprocess.run(profile['image_command'], env=env, capture_output=True,
+                                                 text=True, timeout=profile.get('image_timeout_s', 420))
+                        data = json.loads(process.stdout)
+                        return {'ok': process.returncode == 0 and data.get('status') == 'success' and bool(data.get('outputs')),
+                                'seconds': time.monotonic()-started, 'request_id': request_id,
+                                'metrics': {k: data.get(k) for k in ('model', 'size', 'seconds', 'minimum_available_gib', 'outputs', 'prompt_id')}}
+                    except Exception as error:
+                        cancelled = False
+                        try:
+                            request_json(profile['image_endpoint']+'/api/jobs/'+request_id+'/cancel', {}, timeout=5)
+                            cancelled = True
+                        except Exception:
+                            pass
+                        return {'ok': False, 'error': type(error).__name__, 'request_id': request_id,
+                                'targeted_cancel_sent': cancelled, 'seconds': time.monotonic()-started}
+                with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency+int(with_image)) as pool:
+                    future_image = pool.submit(image_job) if with_image else None
+                    rows = list(pool.map(one, range(concurrency)))
+                    wall = time.monotonic()-t
+                    if future_image:
+                        image_result = future_image.result()
+                combined_wall = time.monotonic()-t
+                end = snapshot(profile, key, full=False)
+                sample_rows = [s for s in monitor.samples if baseline['time'] <= s['time'] <= end['time']]
+                row = {'phase': phase, 'target_clients': concurrency, 'requests': rows, 'summary': summarize(rows, wall),
+                       'image': image_result, 'combined_wall_s': combined_wall,
+                       'metrics_before': baseline, 'metrics_after': end,
+                       'engine_counter_change': counter_delta(baseline['engine_metrics'], end['engine_metrics']),
+                       'peak_engine_running': max((family_sum(s['engine_metrics'], 'vllm:num_requests_running') for s in sample_rows), default=None),
+                       'peak_engine_waiting': max((family_sum(s['engine_metrics'], 'vllm:num_requests_waiting') for s in sample_rows), default=None),
+                       'minimum_available_gib': {node['id']: min((s['nodes'][node['id']]['memory_bytes']['MemAvailable']/2**30
+                           for s in sample_rows if 'memory_bytes' in s['nodes'].get(node['id'], {})), default=None)
+                           for node in profile['nodes']}}
+                report['rounds'].append(row); save()
+                print(json.dumps({'phase': phase, 'clients': concurrency, 'successes': row['summary']['successes'],
+                                  'median_ttft_s': row['summary']['timings']['first_token_s']['median']}), flush=True)
+                if image_result is not None and not image_result['ok']:
+                    report['stopped_for_image_failure'] = True; save(); return report
+    report['after'] = snapshot(profile, key, full=True)
+    report['finished_at_utc'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    save(); return report

@@ -1,0 +1,99 @@
+import json
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+from sparkbench.runner import execute
+
+
+class HttpSuiteTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name); self.active = 0; self.peak = 0; self.seen = set(); self.lock = threading.Lock()
+        case = self
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                if self.path == '/tokenize':
+                    payload = json.dumps({'count': sum(len(m.get('content', '').split())+1 for m in body['messages'])}).encode()
+                    self.send_response(200); self.send_header('Content-Length', str(len(payload))); self.end_headers(); self.wfile.write(payload)
+                    return
+                with case.lock:
+                    case.active += 1; case.peak = max(case.peak, case.active)
+                    key = (body.get('cache_salt'), json.dumps(body['messages'], sort_keys=True))
+                    cached = key in case.seen; case.seen.add(key)
+                self.send_response(200); self.send_header('Content-Type', 'text/event-stream'); self.end_headers()
+                time.sleep(.12)
+                self.wfile.write(b'data: {"choices":[{"delta":{"reasoning_content":"PRIVATE-RESPONSE"}}]}\n\n'); self.wfile.flush()
+                time.sleep(.04)
+                self.wfile.write(b'data: {"choices":[{"delta":{"content":"PRIVATE-ANSWER"},"finish_reason":"stop"}]}\n\n')
+                usage = {'prompt_tokens': 32, 'completion_tokens': 10, 'prompt_tokens_details': {'cached_tokens': 32 if cached else 0}}
+                self.wfile.write(('data: '+json.dumps({'usage': usage})+'\n\ndata: [DONE]\n\n').encode()); self.wfile.flush()
+                with case.lock:
+                    case.active -= 1
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = 'http://127.0.0.1:'+str(server.server_port)
+        self.profile = {'name': 'test', 'topology': 'single', 'tensor_parallel_size': 1, 'model': 'test',
+                        'context_tokens': 4096, 'endpoint': base+'/chat', 'tokenize_endpoint': base+'/tokenize',
+                        'sample_interval_s': .01, 'nodes': [{'id': 'node', 'minimum_available_gib': 0}]}
+        def snapshot(*_, **__):
+            return {'time': time.time(), 'nodes': {'node': {'memory_bytes': {'MemAvailable': 2**30},
+                     'containers': {'engine': {'running': True, 'runtime_flags': {'--max-model-len': '4096',
+                     '--tensor-parallel-size': '1', '--max-num-seqs': '3'}, 'image_id': 'sha256:test',
+                     'speculative_config_present': False}}}},
+                     'engine_metrics': {'vllm:num_requests_running': self.active, 'vllm:num_requests_waiting': 0}, 'cache_metrics': {}}
+        self.p1 = patch('sparkbench.runner.snapshot', snapshot); self.p2 = patch('sparkbench.telemetry.snapshot', snapshot)
+        self.p1.start(); self.p2.start(); self.addCleanup(self.p1.stop); self.addCleanup(self.p2.stop)
+
+    def test_real_http_clients_overlap_and_cache_reuse_is_measured(self):
+        d = execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run')
+        self.assertEqual(self.peak, 3)
+        self.assertEqual([r['summary']['successes'] for r in d['rounds']], [3, 3])
+        self.assertEqual(d['rounds'][0]['summary']['weighted_prompt_reuse_percent'], 0)
+        self.assertEqual(d['rounds'][1]['summary']['weighted_prompt_reuse_percent'], 100)
+        self.assertEqual(d['rounds'][0]['peak_engine_running'], 3)
+        text = (self.root/'run/results.json').read_text()
+        self.assertNotIn('PRIVATE-RESPONSE', text); self.assertNotIn('PRIVATE-ANSWER', text)
+        self.assertTrue((self.root/'run/samples.jsonl').is_file())
+
+    def test_private_corpus_is_not_saved(self):
+        corpus = [{'messages': [{'role': 'user', 'content': 'PRIVATE-PROMPT-'+str(i)}]} for i in range(3)]
+        p = self.root/'private.json'; p.write_text(json.dumps(corpus))
+        execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run', p)
+        self.assertNotIn('PRIVATE-PROMPT', (self.root/'run/results.json').read_text())
+
+    def test_repeated_private_history_is_refused(self):
+        body = {'messages': [{'role': 'user', 'content': 'same'}]}
+        p = self.root/'private.json'; p.write_text(json.dumps([body]*3))
+        with self.assertRaises(ValueError):
+            execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run', p)
+        self.assertEqual(self.peak, 0)
+
+    def test_context_mismatch_is_refused_before_generation(self):
+        with self.assertRaises(ValueError):
+            execute(self.profile, [3], 131072, 64, 32, 1, self.root/'run')
+        self.assertEqual(self.peak, 0)
+
+    def test_restart_requires_explicit_profile_commands(self):
+        with self.assertRaises(ValueError):
+            execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run', restart=True)
+        self.assertEqual(self.peak, 0)
+
+    def test_mixed_job_keeps_language_and_combined_time_separate(self):
+        script = ('import json,os,time;time.sleep(.3);print(json.dumps({"status":"success",'
+                  '"outputs":[{"file":"test.png"}],"prompt_id":os.environ["SPARKBENCH_IMAGE_REQUEST_ID"]}))')
+        self.profile.update(image_command=[sys.executable, '-c', script], image_endpoint='http://127.0.0.1:1')
+        d = execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run', with_image=True)
+        for row in d['rounds']:
+            self.assertTrue(row['image']['ok'])
+            self.assertGreater(row['combined_wall_s'], row['summary']['wall_s'])
+            self.assertEqual(row['image']['request_id'], row['image']['metrics']['prompt_id'])
