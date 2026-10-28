@@ -66,6 +66,9 @@ def inventory(registry, state=unit_state):
         row['owners'] = {u: state(u) for u in entry['owner_units']}
         row['cleanup_allowed_now'] = entry['kind'] == 'kv' and all(v in INACTIVE for v in row['owners'].values())
         row['cleanup_mode'] = entry.get('cleanup_mode', 'inactive_only')
+        row['backend'] = entry.get('backend')
+        row['active_backend_limit_gib'] = entry.get('active_backend_limit_gib')
+        row['active_backend_eviction'] = entry.get('active_backend_eviction', 'unknown')
         rows.append(row)
     kv_bytes = sum(r['allocated_bytes'] for r in rows if r['kind'] == 'kv')
     return {'time': time.time(), 'entries': rows, 'managed_kv_allocated_bytes': kv_bytes,

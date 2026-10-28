@@ -17,7 +17,10 @@
       "file_globs": [
         "*.data"
       ],
-      "cleanup_mode": "backend_lru_while_active_inactive_maintenance"
+      "cleanup_mode": "backend_lru_while_active_inactive_maintenance",
+      "backend": "LMCache MP local disk",
+      "active_backend_limit_gib": 512,
+      "active_backend_eviction": "LRU"
     },
     {
       "id": "flash-single-native",
@@ -30,7 +33,10 @@
         "*.bin",
         "*.tmp"
       ],
-      "cleanup_mode": "inactive_only"
+      "cleanup_mode": "inactive_only",
+      "backend": "vLLM native filesystem tier",
+      "active_backend_limit_gib": null,
+      "active_backend_eviction": "none"
     },
     {
       "id": "flash-single-compiler",
