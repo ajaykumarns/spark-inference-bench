@@ -88,8 +88,10 @@ def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repe
         for body in source[:max(clients)]:
             b, metadata = fit_private_body(body, prompt_tokens, count, history_fit)
             metadata['prepared_sha256'] = hashlib.sha256(json.dumps(b, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+            metadata['prepared_history_sha256'] = hashlib.sha256(json.dumps(
+                {'messages': b['messages'], 'tools': b.get('tools')}, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
             bodies.append(b); corpus.append(metadata)
-        if len({m['prepared_sha256'] for m in corpus}) != len(corpus):
+        if len({m['prepared_history_sha256'] for m in corpus}) != len(corpus):
             raise ValueError('History fitting produced repeated conversations')
     else:
         for i in range(max(clients)):

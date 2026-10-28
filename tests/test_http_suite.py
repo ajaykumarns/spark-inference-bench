@@ -102,6 +102,16 @@ class HttpSuiteTests(unittest.TestCase):
             execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run', p)
         self.assertEqual(self.peak, 0)
 
+    def test_prefix_fitting_cannot_hide_repeated_histories_with_different_salts(self):
+        corpus = [{'cache_salt': str(i), 'messages': [
+            {'role': 'system', 'content': 'same system'}, {'role': 'user', 'content': 'same first turn'},
+            {'role': 'assistant', 'content': 'large '*200},
+            {'role': 'user', 'content': ('different-'+str(i)+' ')*200}]} for i in range(3)]
+        p = self.root/'private.json'; p.write_text(json.dumps(corpus))
+        with self.assertRaises(ValueError):
+            execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run', p, history_fit='prefix')
+        self.assertEqual(self.peak, 0)
+
     def test_context_mismatch_is_refused_before_generation(self):
         with self.assertRaises(ValueError):
             execute(self.profile, [3], 131072, 64, 32, 1, self.root/'run')
