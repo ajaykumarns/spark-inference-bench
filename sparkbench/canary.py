@@ -13,7 +13,8 @@ def check(profile):
     tool = {'type': 'function', 'function': {'name': 'record_result', 'description': 'Record the supplied test value.',
             'parameters': {'type': 'object', 'properties': {'value': {'type': 'integer'}}, 'required': ['value'], 'additionalProperties': False}}}
     cases = [
-        ('exact-text', {'messages': [{'role': 'user', 'content': 'Reply with this exact code only: '+nonce}]},
+        ('exact-text', {'messages': [{'role': 'user', 'content': 'Reference code: '+nonce+'\n'
+            + 'Background record. '*4000+'\nReply with the reference code only.'}]},
          lambda m: (m.get('content') or '').strip() == nonce),
         ('arithmetic', {'messages': [{'role': 'user', 'content': 'What is 37 + 26? Reply with digits only.'}]},
          lambda m: (m.get('content') or '').strip() == '63'),
@@ -31,7 +32,8 @@ def check(profile):
                 data = request_json(profile['endpoint'], {**base, **payload}, timeout=120)
                 passed = bool(validate(data['choices'][0]['message']))
                 rows.append({'check': name, 'phase': phase, 'passed': passed,
-                             'seconds': time.monotonic()-started, 'usage': data.get('usage')})
+                             'seconds': time.monotonic()-started, 'usage': data.get('usage'),
+                             'cache_reuse_observed': bool((data.get('usage') or {}).get('prompt_tokens_details', {}).get('cached_tokens', 0))})
             except Exception as error:
                 rows.append({'check': name, 'phase': phase, 'passed': False,
                              'seconds': time.monotonic()-started, 'error': type(error).__name__})
