@@ -225,5 +225,5 @@ def export_csv(data):
         records.append(record)
     stream=io.StringIO()
     if records:
-        writer=csv.DictWriter(stream,fieldnames=list(records[0]));writer.writeheader();writer.writerows(records)
+        writer=csv.DictWriter(stream,fieldnames=list(records[0]),lineterminator='\n');writer.writeheader();writer.writerows(records)
     return stream.getvalue()
