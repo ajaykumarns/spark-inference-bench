@@ -1,0 +1,647 @@
+{
+  "title": "Single- and two-node Spark inference tests",
+  "date": "29 October 2026",
+  "default_workload": "matched-long",
+  "default_condition": "cached",
+  "workloads": [
+    {
+      "id": "matched-long",
+      "label": "Same eight long Hermes histories \u00b7 114k\u2013118k",
+      "description": "Eight different histories. Same prepared messages and tools. 934,489 API input tokens per round. Up to 256 output tokens per caller. Single-node context 131,072; dual-node context 262,144. This compares deployed recipes, not MTP alone."
+    },
+    {
+      "id": "synthetic-short",
+      "label": "Synthetic 8k probes \u00b7 1\u20138 callers",
+      "description": "Deterministic synthetic input, about 8k tokens per request. Output budget varies by recorded run (128 or 256); check the run record. These easy prompts are not real Hermes chats. Do not use their tokens/s as a real-chat estimate."
+    },
+    {
+      "id": "mixed-image",
+      "label": "Same eight long histories + one image job",
+      "description": "Eight matched long Hermes histories with a simultaneous image job on Spark02. Image recipe and memory state differ by trial. Compare these rounds within this group; total API time excludes image completion unless stated."
+    },
+    {
+      "id": "original-long",
+      "label": "Earlier TensorFold / LMCache \u00b7 126k\u2013232k",
+      "description": "Earlier test: eight distinct original Hermes histories, 1,421,205 total API input tokens, up to 2,048 output tokens each. Longer input and output limits than the matched-prefix group. Do not compare raw latency directly across groups. TensorFold repeat failed; no valid repeat latency exists."
+    }
+  ],
+  "approaches": [
+    {
+      "id": "old-single",
+      "label": "Older single \u00b7 GPU10 + CPU8 + SSD",
+      "topology": "single",
+      "main": true,
+      "selected": false,
+      "reference_dual": false,
+      "persistence": "Conversation cache survives an engine/RAM-cache restart on SSD.",
+      "notes": "Previous selected single-node configuration. Initial fully uncached test was not captured with this exact recipe. First saved round is an SSD restoration test.",
+      "settings": {
+        "checkpoint": "nvidia/Qwen3.8-Flash-Next-NVFP4",
+        "node_count": 1,
+        "context_tokens": 131072,
+        "max_sequences": 8,
+        "batch_tokens": 4096,
+        "gpu_KV_GiB_per_node": 10,
+        "CPU_staging_GiB_per_node": 8,
+        "MTP_drafts": 0,
+        "cache_backend": "B12X native CPU + filesystem, aligned checkpoints",
+        "image": "eugr/spark-vllm-b12x:nightly-20261015"
+      }
+    },
+    {
+      "id": "dual-disk",
+      "label": "Two nodes \u00b7 GPU12 + CPU8 + SSD",
+      "topology": "dual",
+      "main": true,
+      "selected": false,
+      "reference_dual": true,
+      "persistence": "Conversation cache survives an engine/RAM-cache restart on SSD.",
+      "notes": "Disk restoration verified after engine and RAM-cache restart. Both nodes serve the model. Restart took 420.19 s, separate from request time.",
+      "settings": {
+        "checkpoint": "nvidia/Qwen3.8-Flash-Next-NVFP4",
+        "node_count": 2,
+        "context_tokens": 262144,
+        "max_sequences": 8,
+        "batch_tokens": 4096,
+        "gpu_KV_GiB_per_node": 12,
+        "CPU_staging_GiB_per_node": 8,
+        "MTP_drafts": 0,
+        "cache_backend": "LMCache 0.5.6, fs_native SSD",
+        "image": "vLLM 0.32.0 + LMCache 0.5.6"
+      }
+    },
+    {
+      "id": "fp4-ssd",
+      "label": "FP4 + MTP4 \u00b7 GPU20 + CPU4 + SSD",
+      "topology": "single",
+      "main": true,
+      "selected": false,
+      "reference_dual": false,
+      "persistence": "Conversation cache survives an engine/RAM-cache restart on SSD.",
+      "notes": "SSD survived restart, but 22 promotion failures reduced restoration reuse. CPU staging differs from the previous single-node recipe.",
+      "settings": {
+        "checkpoint": "nvidia/Qwen3.8-Flash-Next-FP4-Local",
+        "node_count": 1,
+        "context_tokens": 131072,
+        "max_sequences": 8,
+        "batch_tokens": 4096,
+        "gpu_KV_GiB_per_node": 20,
+        "CPU_staging_GiB_per_node": 4,
+        "MTP_drafts": 4,
+        "cache_backend": "B12X native CPU + filesystem, aligned checkpoints",
+        "image": "eugr/spark-vllm-b12x:nightly-20261015",
+        "graph_capture_sizes": [
+          1,
+          2,
+          4,
+          5,
+          8,
+          10,
+          20,
+          40
+        ],
+        "model_GPU_weights_GiB": 70.32,
+        "cache_capacity_tokens": 1077464
+      }
+    },
+    {
+      "id": "fp4-gpu20",
+      "label": "FP4 + MTP4 \u00b7 GPU20 only",
+      "topology": "single",
+      "main": true,
+      "selected": false,
+      "reference_dual": false,
+      "persistence": "GPU conversation cache is lost on model unload or restart. Model PLE data still uses disk.",
+      "notes": "Pool smaller than the eight-history workload. Repeat reuse fell to about 62%, with large total delays.",
+      "settings": {
+        "checkpoint": "nvidia/Qwen3.8-Flash-Next-FP4-Local",
+        "node_count": 1,
+        "context_tokens": 131072,
+        "max_sequences": 8,
+        "batch_tokens": 4096,
+        "gpu_KV_GiB_per_node": 20,
+        "CPU_staging_GiB_per_node": 0,
+        "MTP_drafts": 4,
+        "cache_backend": "GPU-only, request-boundary checkpoints",
+        "image": "eugr/spark-vllm-b12x:nightly-20261015",
+        "graph_capture_sizes": [
+          1,
+          2,
+          4,
+          5,
+          8,
+          10,
+          20,
+          40
+        ],
+        "model_GPU_weights_GiB": 70.32,
+        "cache_capacity_tokens": 815545
+      }
+    },
+    {
+      "id": "fp4-gpu24",
+      "label": "FP4 + MTP4 \u00b7 GPU24 only",
+      "topology": "single",
+      "main": true,
+      "selected": true,
+      "reference_dual": false,
+      "persistence": "GPU conversation cache is lost on model unload or restart. Model PLE data still uses disk.",
+      "notes": "Selected mode. All 24 final long requests passed. Minimum Spark01 available RAM 10.377 GiB. Eight full 128k windows are not guaranteed.",
+      "settings": {
+        "checkpoint": "nvidia/Qwen3.8-Flash-Next-FP4-Local",
+        "node_count": 1,
+        "context_tokens": 131072,
+        "max_sequences": 8,
+        "batch_tokens": 4096,
+        "gpu_KV_GiB_per_node": 24,
+        "CPU_staging_GiB_per_node": 0,
+        "MTP_drafts": 4,
+        "cache_backend": "GPU-only, request-boundary checkpoints",
+        "image": "eugr/spark-vllm-b12x:nightly-20261015",
+        "graph_capture_sizes": [
+          1,
+          2,
+          4,
+          5,
+          8,
+          10,
+          20,
+          40
+        ],
+        "model_GPU_weights_GiB": 70.32,
+        "cache_capacity_tokens": 978604,
+        "allocator_fraction": 0.82,
+        "container_RAM_limit_GiB": 108,
+        "SSD_conversation_cache": false
+      }
+    },
+    {
+      "id": "old14cpu2",
+      "label": "Trial \u00b7 older GPU14 + CPU2 + SSD",
+      "topology": "single",
+      "main": false,
+      "selected": false,
+      "reference_dual": false,
+      "persistence": "Conversation cache survives an engine/RAM-cache restart on SSD.",
+      "notes": "Early larger-GPU/small-CPU staging trial. Retained to show the cache budget changes.",
+      "settings": {
+        "checkpoint": "nvidia/Qwen3.8-Flash-Next-NVFP4",
+        "node_count": 1,
+        "context_tokens": 131072,
+        "max_sequences": 8,
+        "batch_tokens": 4096,
+        "gpu_KV_GiB_per_node": 14,
+        "CPU_staging_GiB_per_node": 2,
+        "MTP_drafts": 0,
+        "cache_backend": "B12X native CPU + filesystem, aligned checkpoints",
+        "image": "eugr/spark-vllm-b12x:nightly-20261015"
+      }
+    },
+    {
+      "id": "old14cpu4",
+      "label": "Trial \u00b7 older GPU14 + CPU4 + SSD",
+      "topology": "single",
+      "main": false,
+      "selected": false,
+      "reference_dual": false,
+      "persistence": "Conversation cache survives an engine/RAM-cache restart on SSD.",
+      "notes": "CPU staging raised to 4 GiB while retaining GPU14. First saved round follows engine restart.",
+      "settings": {
+        "checkpoint": "nvidia/Qwen3.8-Flash-Next-NVFP4",
+        "node_count": 1,
+        "context_tokens": 131072,
+        "max_sequences": 8,
+        "batch_tokens": 4096,
+        "gpu_KV_GiB_per_node": 14,
+        "CPU_staging_GiB_per_node": 4,
+        "MTP_drafts": 0,
+        "cache_backend": "B12X native CPU + filesystem, aligned checkpoints",
+        "image": "eugr/spark-vllm-b12x:nightly-20261015"
+      }
+    },
+    {
+      "id": "old8",
+      "label": "Trial \u00b7 older GPU8 + CPU2",
+      "topology": "single",
+      "main": false,
+      "selected": false,
+      "reference_dual": false,
+      "persistence": "Conversation cache survives an engine/RAM-cache restart on SSD.",
+      "notes": "Early short ramp. One initial run failed; a corrected run succeeded. Do not treat zero-success rounds as fast responses.",
+      "settings": {
+        "checkpoint": "nvidia/Qwen3.8-Flash-Next-NVFP4",
+        "node_count": 1,
+        "context_tokens": 131072,
+        "max_sequences": 8,
+        "batch_tokens": 4096,
+        "gpu_KV_GiB_per_node": 8,
+        "CPU_staging_GiB_per_node": 2,
+        "MTP_drafts": 0,
+        "cache_backend": "B12X native CPU + filesystem, aligned checkpoints",
+        "image": "eugr/spark-vllm-b12x:nightly-20261015"
+      }
+    },
+    {
+      "id": "fp4-16",
+      "label": "Trial \u00b7 FP4 GPU16 + CPU4 + SSD",
+      "topology": "single",
+      "main": false,
+      "selected": false,
+      "reference_dual": false,
+      "persistence": "Conversation cache survives an engine/RAM-cache restart on SSD.",
+      "notes": "Early short ramp with graph maximum 8. It does not cover all eight MTP4 verification batches. Later tests used maximum 40.",
+      "settings": {
+        "checkpoint": "nvidia/Qwen3.8-Flash-Next-FP4-Local",
+        "node_count": 1,
+        "context_tokens": 131072,
+        "max_sequences": 8,
+        "batch_tokens": 4096,
+        "gpu_KV_GiB_per_node": 16,
+        "CPU_staging_GiB_per_node": 4,
+        "MTP_drafts": 4,
+        "cache_backend": "B12X native CPU + filesystem, aligned checkpoints",
+        "image": "eugr/spark-vllm-b12x:nightly-20261015",
+        "graph_capture_sizes": [
+          1,
+          2,
+          4,
+          8
+        ],
+        "model_GPU_weights_GiB": 70.32
+      }
+    },
+    {
+      "id": "tensorfold",
+      "label": "TensorFold \u00b7 two-node RAM cache",
+      "topology": "dual",
+      "main": true,
+      "persistence": "RAM-only checkpoint cache.",
+      "notes": "Earlier full-history workload. Output limit 2048. The failed TensorFold repeat has no valid latency.",
+      "settings": {
+        "context_tokens": 262144,
+        "max_output_tokens": 2048,
+        "node_count": 2,
+        "backend": "TensorFold",
+        "MTP_drafts": 0
+      }
+    },
+    {
+      "id": "legacy-lmc",
+      "label": "Earlier LMCache \u00b7 initial and repeat",
+      "topology": "dual",
+      "main": true,
+      "persistence": "SSD conversation cache, two nodes.",
+      "notes": "Earlier full-history workload. Output limit 2048. The failed TensorFold repeat has no valid latency.",
+      "settings": {
+        "context_tokens": 262144,
+        "max_output_tokens": 2048,
+        "node_count": 2,
+        "backend": "vLLM initial/repeat",
+        "MTP_drafts": 0
+      }
+    },
+    {
+      "id": "legacy-lmc4",
+      "label": "Earlier LMCache \u00b7 SSD + CPU4",
+      "topology": "dual",
+      "main": true,
+      "persistence": "SSD conversation cache, two nodes.",
+      "notes": "Earlier full-history workload. Output limit 2048. The failed TensorFold repeat has no valid latency.",
+      "settings": {
+        "context_tokens": 262144,
+        "max_output_tokens": 2048,
+        "node_count": 2,
+        "backend": "vLLM SSD restart, RAM buffer 4 GiB",
+        "MTP_drafts": 0
+      }
+    },
+    {
+      "id": "legacy-lmc8",
+      "label": "Earlier LMCache \u00b7 SSD + CPU8",
+      "topology": "dual",
+      "main": true,
+      "persistence": "SSD conversation cache, two nodes.",
+      "notes": "Earlier full-history workload. Output limit 2048. The failed TensorFold repeat has no valid latency.",
+      "settings": {
+        "context_tokens": 262144,
+        "max_output_tokens": 2048,
+        "node_count": 2,
+        "backend": "vLLM SSD restart, RAM buffer 8 GiB",
+        "MTP_drafts": 0
+      }
+    }
+  ],
+  "sources": [
+    {
+      "id": "single-kv10-stage8-disk-restored",
+      "path": "raw/benchmark-runs/single-kv10-stage8-disk-restored/results.json",
+      "approach_id": "old-single",
+      "workload_id": "matched-long",
+      "conditions": {
+        "first-pass": "restored"
+      },
+      "identity_group": "same-eight-matched-prefixes"
+    },
+    {
+      "id": "dual-real8",
+      "path": "raw/benchmark-runs/dual-real8/results.json",
+      "approach_id": "dual-disk",
+      "workload_id": "matched-long",
+      "conditions": {
+        "first-pass": "cold"
+      },
+      "identity_group": "same-eight-matched-prefixes"
+    },
+    {
+      "id": "single-fp4-local-mtp4-kv20-cpu4-graphs40-real8",
+      "path": "raw/benchmark-runs/single-fp4-local-mtp4-kv20-cpu4-graphs40-real8/results.json",
+      "approach_id": "fp4-ssd",
+      "workload_id": "matched-long",
+      "conditions": {
+        "first-pass": "cold"
+      },
+      "identity_group": "same-eight-matched-prefixes"
+    },
+    {
+      "id": "single-fp4-local-mtp4-kv20-gpu-boundaries-real8",
+      "path": "raw/benchmark-runs/single-fp4-local-mtp4-kv20-gpu-boundaries-real8/results.json",
+      "approach_id": "fp4-gpu20",
+      "workload_id": "matched-long",
+      "conditions": {
+        "first-pass": "cold"
+      },
+      "identity_group": "same-eight-matched-prefixes"
+    },
+    {
+      "id": "single-fp4-local-mtp4-kv24-gpu-boundaries-real8",
+      "path": "raw/benchmark-runs/single-fp4-local-mtp4-kv24-gpu-boundaries-real8/results.json",
+      "approach_id": "fp4-gpu24",
+      "workload_id": "matched-long",
+      "conditions": {
+        "first-pass": "cold"
+      },
+      "identity_group": "same-eight-matched-prefixes"
+    },
+    {
+      "id": "single-graphs-14g-real8",
+      "path": "raw/benchmark-runs/single-graphs-14g-real8/results.json",
+      "approach_id": "old14cpu2",
+      "workload_id": "matched-long",
+      "conditions": {
+        "first-pass": "cold"
+      },
+      "identity_group": "same-eight-matched-prefixes"
+    },
+    {
+      "id": "single-graphs-14g-disk-restored",
+      "path": "raw/benchmark-runs/single-graphs-14g-disk-restored/results.json",
+      "approach_id": "old14cpu2",
+      "workload_id": "matched-long",
+      "conditions": {
+        "first-pass": "restored"
+      },
+      "identity_group": "same-eight-matched-prefixes"
+    },
+    {
+      "id": "single-graphs-14g-stage4-disk-restored",
+      "path": "raw/benchmark-runs/single-graphs-14g-stage4-disk-restored/results.json",
+      "approach_id": "old14cpu4",
+      "workload_id": "matched-long",
+      "conditions": {
+        "first-pass": "restored"
+      },
+      "identity_group": "same-eight-matched-prefixes"
+    },
+    {
+      "id": "dual-short",
+      "path": "raw/benchmark-runs/dual-short/results.json",
+      "approach_id": "dual-disk",
+      "workload_id": "synthetic-short",
+      "conditions": {
+        "first-pass": "initial"
+      }
+    },
+    {
+      "id": "single-kv10-stage8-short",
+      "path": "raw/benchmark-runs/single-kv10-stage8-short/results.json",
+      "approach_id": "old-single",
+      "workload_id": "synthetic-short",
+      "conditions": {
+        "first-pass": "initial"
+      }
+    },
+    {
+      "id": "single-fp4-local-mtp4-kv20-cpu4-graphs40-short",
+      "path": "raw/benchmark-runs/single-fp4-local-mtp4-kv20-cpu4-graphs40-short/results.json",
+      "approach_id": "fp4-ssd",
+      "workload_id": "synthetic-short",
+      "conditions": {
+        "first-pass": "initial"
+      }
+    },
+    {
+      "id": "single-fp4-local-mtp4-kv20-gpu-boundaries-short",
+      "path": "raw/benchmark-runs/single-fp4-local-mtp4-kv20-gpu-boundaries-short/results.json",
+      "approach_id": "fp4-gpu20",
+      "workload_id": "synthetic-short",
+      "conditions": {
+        "first-pass": "initial"
+      }
+    },
+    {
+      "id": "single-fp4-local-mtp4-kv24-gpu-boundaries-short",
+      "path": "raw/benchmark-runs/single-fp4-local-mtp4-kv24-gpu-boundaries-short/results.json",
+      "approach_id": "fp4-gpu24",
+      "workload_id": "synthetic-short",
+      "conditions": {
+        "first-pass": "initial"
+      }
+    },
+    {
+      "id": "fp4-local-mtp4-kv16-short",
+      "path": "raw/benchmark-runs/fp4-local-mtp4-kv16-short/results.json",
+      "approach_id": "fp4-16",
+      "workload_id": "synthetic-short",
+      "conditions": {
+        "first-pass": "initial"
+      }
+    },
+    {
+      "id": "single-8g-short-ramp",
+      "path": "raw/benchmark-runs/single-8g-short-ramp/results.json",
+      "approach_id": "old8",
+      "workload_id": "synthetic-short",
+      "conditions": {
+        "first-pass": "initial"
+      }
+    },
+    {
+      "id": "single-8g-short-ramp-v2",
+      "path": "raw/benchmark-runs/single-8g-short-ramp-v2/results.json",
+      "approach_id": "old8",
+      "workload_id": "synthetic-short",
+      "conditions": {
+        "first-pass": "initial"
+      }
+    },
+    {
+      "id": "single-graphs-8g-short",
+      "path": "raw/benchmark-runs/single-graphs-8g-short/results.json",
+      "approach_id": "old8",
+      "workload_id": "synthetic-short",
+      "conditions": {
+        "first-pass": "initial"
+      }
+    },
+    {
+      "id": "single-kv10-stage8-real8-image",
+      "path": "raw/benchmark-runs/single-kv10-stage8-real8-image/results.json",
+      "approach_id": "old-single",
+      "workload_id": "mixed-image",
+      "conditions": {
+        "first-pass": "initial"
+      },
+      "identity_group": "same-eight-matched-prefixes"
+    },
+    {
+      "id": "dual-real8-image",
+      "path": "raw/benchmark-runs/dual-real8-image/results.json",
+      "approach_id": "dual-disk",
+      "workload_id": "mixed-image",
+      "conditions": {
+        "first-pass": "initial"
+      },
+      "identity_group": "same-eight-matched-prefixes"
+    },
+    {
+      "id": "dual-real8-image-reclaimed",
+      "path": "raw/benchmark-runs/dual-real8-image-reclaimed/results.json",
+      "approach_id": "dual-disk",
+      "workload_id": "mixed-image",
+      "conditions": {
+        "first-pass": "initial"
+      },
+      "identity_group": "same-eight-matched-prefixes"
+    },
+    {
+      "id": "tensorfold",
+      "path": "raw/legacy/vllm-lmcache-eight-client-comparison.json",
+      "format": "legacy-investigation",
+      "legacy_engine": "TensorFold",
+      "approach_id": "tensorfold",
+      "workload_id": "original-long",
+      "conditions": {
+        "initial": "initial",
+        "repeat_1": "cached",
+        "ssd_restore": "restored",
+        "ssd_restore_l1_8g": "restored"
+      },
+      "output_token_limit": 2048,
+      "minimum_available_gib": {
+        "spark01": 21.336292266845703,
+        "spark02": 24.309547424316406
+      }
+    },
+    {
+      "id": "legacy-lmc",
+      "path": "raw/legacy/vllm-lmcache-eight-client-comparison.json",
+      "format": "legacy-investigation",
+      "legacy_engine": "vLLM initial/repeat",
+      "approach_id": "legacy-lmc",
+      "workload_id": "original-long",
+      "conditions": {
+        "initial": "initial",
+        "repeat_1": "cached",
+        "ssd_restore": "restored",
+        "ssd_restore_l1_8g": "restored"
+      },
+      "output_token_limit": 2048
+    },
+    {
+      "id": "legacy-lmc4",
+      "path": "raw/legacy/vllm-lmcache-eight-client-comparison.json",
+      "format": "legacy-investigation",
+      "legacy_engine": "vLLM SSD restart, RAM buffer 4 GiB",
+      "approach_id": "legacy-lmc4",
+      "workload_id": "original-long",
+      "conditions": {
+        "initial": "initial",
+        "repeat_1": "cached",
+        "ssd_restore": "restored",
+        "ssd_restore_l1_8g": "restored"
+      },
+      "output_token_limit": 2048
+    },
+    {
+      "id": "legacy-lmc8",
+      "path": "raw/legacy/vllm-lmcache-eight-client-comparison.json",
+      "format": "legacy-investigation",
+      "legacy_engine": "vLLM SSD restart, RAM buffer 8 GiB",
+      "approach_id": "legacy-lmc8",
+      "workload_id": "original-long",
+      "conditions": {
+        "initial": "initial",
+        "repeat_1": "cached",
+        "ssd_restore": "restored",
+        "ssd_restore_l1_8g": "restored"
+      },
+      "output_token_limit": 2048
+    }
+  ],
+  "events": [
+    {
+      "title": "12 GiB floor caused a controlled stop",
+      "stage": "Initial setup",
+      "failure": true,
+      "description": "Model startup stopped at about 11.88 GiB available RAM. The previous model was restored. This was not a device crash."
+    },
+    {
+      "title": "User reduced the test floor to 5 GiB",
+      "stage": "Approved test change",
+      "description": "A separate guard stopped only the experimental engine below 5 GiB, with a 3 GiB emergency limit. These were test-specific limits."
+    },
+    {
+      "title": "Configuration helper hit its container limit",
+      "stage": "Preflight",
+      "failure": true,
+      "description": "A 2 GiB helper container was killed at its own cgroup limit. It passed with 3 GiB. The host OOM kill counter increased once for this contained event."
+    },
+    {
+      "title": "GPU24 hit the PyTorch 0.8 allocation cap",
+      "stage": "First GPU24 canary",
+      "failure": true,
+      "description": "The engine failed on a 48 MiB allocation while reporting 7.04 GiB GPU free. The process cap was 97.35 GiB. No host OOM increment occurred. The supported allocator fraction was raised to 0.82."
+    },
+    {
+      "title": "Final GPU24 test passed all 24 requests",
+      "stage": "Selected result",
+      "description": "First uncached round and two repeats completed. Spark01 available RAM stayed above 10.377 GiB. No preemptions or host OOM counter increase occurred in these rounds."
+    },
+    {
+      "title": "User selected GPU24 on Spark01",
+      "stage": "Saved deployment decision",
+      "description": "FP4-Local, MTP4, 128k context and eight slots remain active. Spark02 remains for images. The temporary test guard was stopped after completion. No old model or conversation-cache cleanup was performed."
+    },
+    {
+      "title": "Protected service check",
+      "stage": "Final health",
+      "description": "Spark01 audio and gateway services retained process IDs and start times. Spark02 ComfyUI was ready and its OOM counter did not increase. Its audio containers changed during the test period; they are not claimed unchanged."
+    }
+  ],
+  "recommendations": [
+    {
+      "title": "One node \u00b7 FP4-Local + MTP4 + GPU24",
+      "description": "Selected after the test. Cached first token 2.78\u20132.81 s; total 16.35\u201319.68 s. Spark02 remains available for images. Conversation cache is lost when this model unloads."
+    },
+    {
+      "title": "Two nodes \u00b7 vLLM + LMCache + SSD",
+      "description": "Use when restoring conversation cache after restart matters most. Matched-history restoration: 4.84 s first token, 21.17 s total, 98.66% reuse. Startup takes another 420.19 s."
+    }
+  ],
+  "caveats": [
+    "Eight caller requests start together. Sampled active decoding can be lower because some requests wait.",
+    "The selected GPU24 pool holds 978604 cache tokens. It does not guarantee eight completely full 131072-token windows.",
+    "Native SSD retention uses inactive-owner cleanup. It is not an enforced quota for an active writer.",
+    "The final GPU24 benchmark had 24 successes, no preemptions, and no host OOM counter increase. Setup failures are recorded separately."
+  ]
+}

@@ -138,6 +138,12 @@ class HttpSuiteTests(unittest.TestCase):
             execute(self.profile, [1], 4096, 64, 32, 1, self.root/'run')
         self.assertEqual(self.peak, 0)
 
+    def test_expected_cache_flag_mismatch_refuses_generation(self):
+        self.profile['expected_runtime_flags']={'--kv-cache-memory-bytes':'25769803776'}
+        with self.assertRaisesRegex(ValueError,'runtime flag'):
+            execute(self.profile,[1],4096,64,32,1,self.root/'run')
+        self.assertEqual(self.peak,0)
+
     def test_restart_requires_explicit_profile_commands(self):
         with self.assertRaises(ValueError):
             execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run', restart=True)

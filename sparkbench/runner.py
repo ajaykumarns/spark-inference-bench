@@ -40,6 +40,34 @@ def token_counter(profile, key):
     return count
 
 
+def validate_live_runtime(profile, before, context_tokens):
+    actual = []
+    for node in before['nodes'].values():
+        if node.get('error'):
+            raise RuntimeError('A node could not be measured; no requests submitted')
+        for container in node.get('containers', {}).values():
+            flags = container.get('runtime_flags', {})
+            if container.get('running') and flags.get('--max-model-len'):
+                for flag, expected in profile.get('expected_runtime_flags',{}).items():
+                    if str(flags.get(flag)) != str(expected):
+                        raise ValueError('Live runtime flag does not match profile: '+flag)
+                actual.append({'context': int(flags['--max-model-len']),
+                               'tp': int(flags.get('--tensor-parallel-size', 1)),
+                               'max_sequences': int(flags['--max-num-seqs']),
+                               'image_id': container['image_id'],
+                               'mtp_configured': container['speculative_config_present']})
+    expected_mtp = profile.get('mtp_enabled', False)
+    if type(expected_mtp) is not bool:
+        raise ValueError('Profile mtp_enabled must be a boolean')
+    if not actual or any(x['context'] < context_tokens or x['tp'] != profile['tensor_parallel_size'] or x['mtp_configured'] != expected_mtp for x in actual):
+        raise ValueError('Live topology/context/MTP settings do not match this profile')
+    for node in profile['nodes']:
+        mem = before['nodes'][node['id']]['memory_bytes']['MemAvailable']/2**30
+        if mem < node.get('minimum_available_gib', 10):
+            raise RuntimeError('Available RAM is below the profile floor; no requests submitted')
+    return actual
+
+
 def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repeats, directory,
             corpus_path=None, cache_mode='fresh-namespace', restart=False, seed=17, with_image=False, history_fit='recent-turns'):
     if not clients or any(n < 1 or n > 128 for n in clients):
@@ -59,27 +87,7 @@ def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repe
     directory = Path(directory); directory.mkdir(parents=True, exist_ok=False)
     key = backend_key(profile)
     before = snapshot(profile, key, full=True)
-    actual = []
-    for node in before['nodes'].values():
-        if node.get('error'):
-            raise RuntimeError('A node could not be measured; no requests submitted')
-        for container in node.get('containers', {}).values():
-            flags = container.get('runtime_flags', {})
-            if container.get('running') and flags.get('--max-model-len'):
-                actual.append({'context': int(flags['--max-model-len']),
-                               'tp': int(flags.get('--tensor-parallel-size', 1)),
-                               'max_sequences': int(flags['--max-num-seqs']),
-                               'image_id': container['image_id'],
-                               'mtp_configured': container['speculative_config_present']})
-    expected_mtp = profile.get('mtp_enabled', False)
-    if type(expected_mtp) is not bool:
-        raise ValueError('Profile mtp_enabled must be a boolean')
-    if not actual or any(x['context'] < context_tokens or x['tp'] != profile['tensor_parallel_size'] or x['mtp_configured'] != expected_mtp for x in actual):
-        raise ValueError('Live topology/context/MTP settings do not match this profile')
-    for node in profile['nodes']:
-        mem = before['nodes'][node['id']]['memory_bytes']['MemAvailable']/2**30
-        if mem < node.get('minimum_available_gib', 10):
-            raise RuntimeError('Available RAM is below the profile floor; no requests submitted')
+    actual = validate_live_runtime(profile, before, context_tokens)
     count = token_counter(profile, key)
     bodies = []; corpus = []
     if corpus_path is not None:

@@ -1,0 +1,40 @@
+{
+  "name": "single-fp4-local-128k-mtp4-gpu",
+  "topology": "single",
+  "tensor_parallel_size": 1,
+  "context_tokens": 131072,
+  "model": "garuda/qwen3.8-flash-next",
+  "tokenizer_model": "qwen3.8-flash-next",
+  "endpoint": "http://spark01:8080/v1/chat/completions",
+  "tokenize_endpoint": "http://10.100.0.2:8001/tokenize",
+  "metrics_endpoint": "http://10.100.0.2:8001/metrics",
+  "health_endpoint": "http://10.100.0.2:8001/health",
+  "backend_key_file": "/home/spark-user/spark-cluster/vllm/api.env",
+  "request_timeout_s": 1200,
+  "sample_interval_s": 2,
+  "nodes": [
+    {
+      "id": "spark01",
+      "local": true,
+      "minimum_available_gib": 5,
+      "containers": [
+        "garuda-flash-vllm-single"
+      ],
+      "caches": [],
+      "model_path": "/home/spark-user/spark-cluster/models/qwen3.8-flash-next-fp4-local"
+    },
+    {
+      "id": "spark02",
+      "ssh": "spark02",
+      "minimum_available_gib": 10,
+      "containers": [],
+      "caches": []
+    }
+  ],
+  "mtp_enabled": true,
+  "expected_runtime_flags": {
+    "--kv-cache-memory-bytes": "25769803776",
+    "--recurrent-checkpoint-policy": "request_boundaries",
+    "--max-num-seqs": "8"
+  }
+}

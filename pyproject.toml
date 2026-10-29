@@ -14,3 +14,6 @@ sparkbench = "sparkbench.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["sparkbench*"]
+
+[tool.setuptools.package-data]
+sparkbench = ["assets/*.html"]

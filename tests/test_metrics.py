@@ -49,5 +49,12 @@ class MetricTests(unittest.TestCase):
                 {'ok': True, 'usage': {'prompt_tokens': 900, 'prompt_tokens_details': {'cached_tokens': 0}}}]
         self.assertEqual(summarize(rows, 1)['weighted_prompt_reuse_percent'], 10)
 
+    def test_missing_reuse_metadata_is_unknown_not_zero(self):
+        rows=[{'ok':True,'usage':{'prompt_tokens':100,'completion_tokens':2}}]
+        data=summarize(rows,1)
+        self.assertIsNone(data['weighted_prompt_reuse_percent'])
+        self.assertIsNone(data['cached_prompt_tokens'])
+        self.assertEqual(data['requests_reporting_cache_reuse'],0)
+
     def test_percentile_handles_empty_and_interpolates(self):
         self.assertIsNone(percentile([], .95)); self.assertEqual(percentile([0, 10], .5), 5)

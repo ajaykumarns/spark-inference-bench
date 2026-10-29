@@ -56,10 +56,13 @@ def summarize(rows, wall_s):
                           'p90': percentile(values, .90), 'p95': percentile(values, .95),
                           'max': max(values) if values else None}
     prompt = sum(x.get('usage', {}).get('prompt_tokens', 0) for x in good)
-    cached = sum(x.get('usage', {}).get('prompt_tokens_details', {}).get('cached_tokens', 0) for x in good)
+    reuse_reports = [(x.get('usage') or {}).get('prompt_tokens_details') or {} for x in good]
+    reuse_complete = bool(good) and all('cached_tokens' in x for x in reuse_reports)
+    cached = sum(x['cached_tokens'] for x in reuse_reports) if reuse_complete else None
     completion = sum(x.get('usage', {}).get('completion_tokens', 0) for x in good)
     return {'requests': len(rows), 'successes': len(good), 'failures': len(rows)-len(good),
             'wall_s': wall_s, 'timings': timings, 'prompt_tokens': prompt, 'completion_tokens': completion,
-            'cached_prompt_tokens': cached, 'weighted_prompt_reuse_percent': 100*cached/prompt if prompt else None,
+            'cached_prompt_tokens': cached, 'weighted_prompt_reuse_percent': 100*cached/prompt if prompt and cached is not None else None,
+            'requests_reporting_cache_reuse': sum('cached_tokens' in x for x in reuse_reports),
             'aggregate_output_tokens_per_wall_second': completion/wall_s if wall_s > 0 else None,
             'percentile_warning': 'Small samples do not establish stable tail latency.' if len(good) < 100 else None}

@@ -5,3 +5,9 @@ __pycache__/
 private/
 runs/
 *.env
+
+.playwright-cli/
+build/
+dist/
+*.egg-info/
+raw/

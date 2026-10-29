@@ -173,3 +173,31 @@ The service needs permission to remove only the registered derived cache data.
 It records inventory, planned bytes, removed bytes, and unresolved pressure in the system journal.
 It uses a small CPU and memory budget. A stopped/unknown owner check is required for every deletion.
 Do not enable overlapping cleanup timers for the same cache root.
+
+## FP4-Local with MTP
+
+`profiles/single-fp4-mtp.example.json` expects a single Spark with MTP enabled and a 128k context limit. It keeps the default target of eight clients. Edit the host paths before use. The 5 GiB available-RAM floor records an explicit user choice for this experiment. It is not a general safe-memory guarantee. The deployment must also have an independent stop guard; the benchmark monitor stops later rounds but does not kill a running engine.
+
+MTP uses one query token plus the draft width for each request. With four drafts and eight requests, verify that the CUDA graph range covers 40 tokens. Explicit graph sizes do not automatically expand to cover MTP batches. Keep the draft method, cache backend, KV pool, RAM staging size, and graph sizes with every result.
+
+## Dashboard and reusable qualification
+
+Open the [saved single/dual comparison](reports/2026-10-29-spark-comparison/dashboard.html) in a browser. It contains 76 rounds across 13 approaches. It separates matched long histories from synthetic probes, mixed image tests, and the earlier TensorFold workload. GitHub displays HTML source; download the single file to view it offline.
+
+```sh
+# Correctness, configurable short load increase, and real long-history repeats:
+python3 -m sparkbench qualify --profile profiles/single.local.json \
+  --corpus private/histories.json --clients 1,2,4,8 \
+  --prompt-tokens 120000 --output-tokens 256 --repeats 2 \
+  --require-unmodified-histories --require-cache-fit --output runs/qualified
+
+# Build another offline dashboard from labeled raw result files:
+python3 -m sparkbench compare --manifest study.local.json --output reports/my-study
+
+# Rebuild a dashboard from the portable metrics without private raw files:
+python3 -m sparkbench dashboard reports/my-study/comparison.json --output dashboard.html
+```
+
+Use `profiles/single-fp4-gpu.example.json` for the selected FP4-Local/MTP GPU-only case. An example is not a deployment script. `expected_runtime_flags` can refuse a different cache budget or recurrent checkpoint policy before generation. The CPU+SSD example is separate because it uses a different checkpoint policy and has different restoration behavior.
+
+See [dashboard use and data rules](docs/dashboard.md) and the [script reuse review](docs/script-reuse.md). The review maps investigation scripts to reusable commands. Private host deployment, model acquisition, and rollback scripts remain outside this measurement package.

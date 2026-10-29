@@ -1,0 +1,17 @@
+{
+  "title": "Single versus dual Spark comparison",
+  "date": "Set the test date",
+  "default_workload": "same-long",
+  "default_condition": "cached",
+  "workloads": [{"id":"same-long","label":"Same long histories","description":"Use identical complete histories and output limits. Record the actual prompt usage."}],
+  "approaches": [
+    {"id":"single","label":"Single Spark","topology":"single","selected":true,"main":true,"persistence":"Record whether conversation cache survives unload.","settings":{"context_tokens":131072}},
+    {"id":"dual","label":"Dual Spark with SSD","topology":"dual","reference_dual":true,"main":true,"persistence":"Verify SSD loads after engine and RAM-cache restart.","settings":{"context_tokens":262144}}
+  ],
+  "sources": [
+    {"id":"single-run","path":"../runs/single/results.json","approach_id":"single","workload_id":"same-long","identity_group":"same-inputs","conditions":{"first-pass":"cold"}},
+    {"id":"dual-run","path":"../runs/dual/results.json","approach_id":"dual","workload_id":"same-long","identity_group":"same-inputs","conditions":{"first-pass":"cold"}}
+  ],
+  "recommendations": [],
+  "events": []
+}

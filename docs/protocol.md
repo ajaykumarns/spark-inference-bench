@@ -1,7 +1,7 @@
 # Repeatable experiment protocol
 
 Start with a read-only `inspect`. Record the image ID, model fingerprint, tensor-parallel layout, context, cache settings, batch limit, sequence slots, free RAM, disk use, and service startup times.
-Keep MTP disabled for the current comparison. Keep unrelated audio services loaded.
+Set `mtp_enabled` explicitly in each profile. Compare MTP separately or state when the checkpoint and cache budget also change. Keep unrelated audio services loaded.
 
 Use the same suite commit, private corpus, input budget, output limit, seed, and request parameters for comparisons.
 Use a common input budget below 128k for a single-versus-dual comparison.
@@ -46,7 +46,8 @@ Changing the serving image or cache backend means the comparison covers more tha
 ## Current profiles
 
 - Dual: official vLLM 0.32.0 with LMCache 0.5.6. Context 262,144. Eight requested clients.
-- Single candidate: installed B12X runtime with disk PLE storage and native tiered cache. Context 131,072. Eight requested clients.
+- Selected single: installed B12X runtime, FP4-Local, MTP4, disk PLE storage, 24 GiB GPU-only conversation cache. Context 131,072. Eight requested clients.
+- Single SSD comparison: FP4-Local, MTP4, GPU20 + CPU4 staging + filesystem. Context 131,072. Eight requested clients.
 
-The single candidate needs live qualification. An example profile is not evidence that it passed.
+The saved 29 October report records qualification for the tested histories. An example profile alone is not evidence that another deployment passed.
 Machine-specific settings belong in ignored local JSON files. Credentials and private histories remain outside Git.
