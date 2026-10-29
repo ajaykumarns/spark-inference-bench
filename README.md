@@ -182,7 +182,7 @@ MTP uses one query token plus the draft width for each request. With four drafts
 
 ## Dashboard and reusable qualification
 
-Open the [saved single/dual comparison](reports/2026-10-29-spark-comparison/dashboard.html) in a browser. It contains 76 rounds across 13 approaches. It separates matched long histories from synthetic probes, mixed image tests, and the earlier TensorFold workload. GitHub displays HTML source; download the single file to view it offline.
+Generate a local dashboard from your own result files. Generated dashboards and measurements are ignored by Git. The repository contains the reusable generator, example profiles, and documentation.
 
 ```sh
 # Correctness, configurable short load increase, and real long-history repeats:

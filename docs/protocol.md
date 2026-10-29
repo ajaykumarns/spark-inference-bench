@@ -49,5 +49,5 @@ Changing the serving image or cache backend means the comparison covers more tha
 - Selected single: installed B12X runtime, FP4-Local, MTP4, disk PLE storage, 24 GiB GPU-only conversation cache. Context 131,072. Eight requested clients.
 - Single SSD comparison: FP4-Local, MTP4, GPU20 + CPU4 staging + filesystem. Context 131,072. Eight requested clients.
 
-The saved 29 October report records qualification for the tested histories. An example profile alone is not evidence that another deployment passed.
+Keep qualification evidence with local test results. An example profile alone is not evidence that another deployment passed.
 Machine-specific settings belong in ignored local JSON files. Credentials and private histories remain outside Git.

@@ -2,10 +2,10 @@
 
 The dashboard is one HTML file. It works offline in a normal browser. It has no external images, scripts, fonts, or data requests. It does not send inference requests or control the devices.
 
-Open the saved [29 October comparison](../reports/2026-10-29-spark-comparison/dashboard.html). GitHub shows HTML source; download the file and open it in a browser. A local preview also works:
+Generate the dashboard locally with `sparkbench compare`. Open the resulting HTML file in a normal browser. Generated reports are ignored by Git. A local preview also works:
 
 ```sh
-python3 -m http.server 8871 --bind 127.0.0.1 --directory reports/2026-10-29-spark-comparison
+python3 -m http.server 8871 --bind 127.0.0.1 --directory reports/my-study
 # Open http://127.0.0.1:8871/dashboard.html
 ```
 
@@ -49,6 +49,6 @@ The older investigation importer accepts `format: legacy-investigation` with `le
 
 “Not measured” is not zero. In particular, missing GPU eviction counters do not prove that nothing was evicted. LMCache read chunks on two ranks must not be summed as unique conversation tokens. Disk bytes can be unknown even when completed SSD loads prove disk reuse.
 
-## Saved study
+## Workload groups
 
-The report keeps four groups separate: matched long histories, synthetic short probes, mixed image jobs, and the earlier longer TensorFold/LMCache investigation. The first group is the closest single-versus-dual comparison. It changes checkpoint, MTP, cache policy, and memory budget together. It does not isolate any one of those effects.
+Keep matched long histories, synthetic probes, mixed image jobs, and earlier investigations in separate groups when their inputs or output limits differ. When checkpoint, MTP, cache policy, and memory budget change together, report the result as a comparison of deployments. It does not isolate any one effect.

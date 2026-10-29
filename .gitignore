@@ -11,3 +11,6 @@ build/
 dist/
 *.egg-info/
 raw/
+
+# Generated dashboards and measurements stay local.
+/reports/
