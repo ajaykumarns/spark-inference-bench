@@ -71,7 +71,10 @@ def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repe
                                'max_sequences': int(flags['--max-num-seqs']),
                                'image_id': container['image_id'],
                                'mtp_configured': container['speculative_config_present']})
-    if not actual or any(x['context'] < context_tokens or x['tp'] != profile['tensor_parallel_size'] or x['mtp_configured'] for x in actual):
+    expected_mtp = profile.get('mtp_enabled', False)
+    if type(expected_mtp) is not bool:
+        raise ValueError('Profile mtp_enabled must be a boolean')
+    if not actual or any(x['context'] < context_tokens or x['tp'] != profile['tensor_parallel_size'] or x['mtp_configured'] != expected_mtp for x in actual):
         raise ValueError('Live topology/context/MTP settings do not match this profile')
     for node in profile['nodes']:
         mem = before['nodes'][node['id']]['memory_bytes']['MemAvailable']/2**30
@@ -79,8 +82,8 @@ def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repe
             raise RuntimeError('Available RAM is below the profile floor; no requests submitted')
     count = token_counter(profile, key)
     bodies = []; corpus = []
-    if corpus_path:
-        source = json.loads(Path(corpus_path).read_text())
+    if corpus_path is not None:
+        source = corpus_path if isinstance(corpus_path, list) else json.loads(Path(corpus_path).read_text())
         if len(source) < max(clients):
             raise ValueError('The private corpus has fewer distinct clients than requested')
         if len({json.dumps(b.get('messages'), sort_keys=True) for b in source[:max(clients)]}) != max(clients):
@@ -122,7 +125,7 @@ def execute(profile, clients, context_tokens, prompt_tokens, output_tokens, repe
                      'stream_options': {'include_usage': True}, 'max_tokens': output_limits.get(i+1, output_tokens), 'temperature': 0}
                 if cache_mode == 'fresh-namespace':
                     b['cache_salt'] = namespace+'-'+str(i)
-                if not corpus_path:
+                if corpus_path is None:
                     b['chat_template_kwargs'] = {'enable_thinking': False}
                 selected.append(b)
             phases = ['first-pass']+['repeat-'+str(i+1) for i in range(repeats)]

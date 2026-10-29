@@ -39,6 +39,8 @@ A profile describes the deployment you expect. It does not change the server.
 The `check` command tests exact text, simple arithmetic, and parsed tool arguments twice. It never executes a tool.
 These checks can detect a basic output or parser failure. They are not a model-quality evaluation.
 The suite checks actual container image IDs, tensor-parallel size, context, sequence slots, and whether speculative decoding was configured.
+Profiles expect MTP to be disabled by default. Set `"mtp_enabled": true` only for an explicit MTP comparison.
+The suite rejects a mismatch in either direction. Results retain the MTP method and draft-token count from the container command.
 It refuses a requested context larger than the running server supports.
 Requesting eight clients does not prove eight engine slots ran at once. Results retain requested clients and sampled running/waiting requests separately.
 
@@ -84,6 +86,15 @@ The probe starts two seconds after the common start signal. Its reported request
 The group wall time includes the delay. Results retain submission times so you can check overlap with engine samples.
 The corpus can contain different input lengths. The input budget is a ceiling, not padding.
 Set `client_output_token_limits` to `{"9": 1024}` if the probe needs a longer answer while each background request keeps the normal output limit.
+
+The example runner prepares these groups in memory. It never writes private mixed corpora into results:
+
+```sh
+python3 -m examples.short_probes --profile profiles/single.local.json \
+  --long-corpus /private/eight-long-threads.json --short-corpus /private/short-threads.json \
+  --background-clients 8 --probe-delay 2 --probe-output 1024 \
+  --output runs/single-real-short
+```
 
 ## Measurements
 

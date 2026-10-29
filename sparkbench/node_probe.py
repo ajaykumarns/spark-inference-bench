@@ -56,7 +56,7 @@ def probe(spec):
                 if part in SAFE_FLAGS and i+1 < len(argv):
                     flags[part] = argv[i+1]
             structured = {}
-            for flag in ('--kv-transfer-config', '--additional-config', '--compilation-config'):
+            for flag in ('--kv-transfer-config', '--additional-config', '--compilation-config', '--speculative-config'):
                 if flag in argv:
                     try:
                         value = json.loads(argv[argv.index(flag)+1])
@@ -67,6 +67,8 @@ def probe(spec):
                                                 'cpu_bytes_to_use': extra.get('cpu_bytes_to_use'),
                                                 'block_size': extra.get('block_size'),
                                                 'blocks_per_chunk': extra.get('blocks_per_chunk')}
+                        elif flag == '--speculative-config':
+                            structured[flag] = {k: value[k] for k in ('method', 'num_speculative_tokens', 'draft_sample_method', 'rejection_sample_method') if k in value}
                         elif flag == '--compilation-config':
                             structured[flag] = {k: value[k] for k in ('mode', 'cudagraph_mode', 'cudagraph_capture_sizes', 'max_cudagraph_capture_size') if k in value}
                         else:

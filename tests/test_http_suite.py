@@ -117,6 +117,27 @@ class HttpSuiteTests(unittest.TestCase):
             execute(self.profile, [3], 131072, 64, 32, 1, self.root/'run')
         self.assertEqual(self.peak, 0)
 
+    def test_mtp_requires_an_explicit_matching_profile(self):
+        from sparkbench.runner import snapshot as base_snapshot
+        def mtp_snapshot(*args, **kwargs):
+            data = base_snapshot(*args, **kwargs)
+            data['nodes']['node']['containers']['engine']['speculative_config_present'] = True
+            return data
+        with patch('sparkbench.runner.snapshot', mtp_snapshot):
+            with self.assertRaises(ValueError):
+                execute(self.profile, [1], 4096, 64, 32, 1, self.root/'refused')
+            self.assertEqual(self.peak, 0)
+            self.profile['mtp_enabled'] = True
+            result = execute(self.profile, [1], 4096, 64, 32, 1, self.root/'accepted')
+        self.assertTrue(result['actual_runtime'][0]['mtp_configured'])
+        self.assertEqual(result['rounds'][0]['summary']['successes'], 1)
+
+    def test_mtp_profile_refuses_an_engine_without_mtp(self):
+        self.profile['mtp_enabled'] = True
+        with self.assertRaises(ValueError):
+            execute(self.profile, [1], 4096, 64, 32, 1, self.root/'run')
+        self.assertEqual(self.peak, 0)
+
     def test_restart_requires_explicit_profile_commands(self):
         with self.assertRaises(ValueError):
             execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run', restart=True)
