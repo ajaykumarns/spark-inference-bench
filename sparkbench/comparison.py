@@ -126,6 +126,8 @@ def normalize_suite(data, spec, run_id):
                              'cached_prompt_tokens': (usage.get('prompt_tokens_details') or {}).get('cached_tokens'),
                              'error_type': r.get('error') if r.get('error') in ('HTTPError','TimeoutError','URLError') else None})
         rows.append({'id': f'{run_id}:{index}', 'run_id': run_id, 'approach_id':spec['approach_id'],
+                     'stopped_for_memory_or_missing_telemetry':bool(data.get('stopped_for_memory_or_missing_telemetry')),
+                     'stopped_for_image_failure':bool(data.get('stopped_for_image_failure')),
                      'workload_id':spec['workload_id'], 'phase':raw['phase'],
                      'condition':_condition(raw['phase'],spec.get('conditions',{})),
                      'clients':raw['target_clients'], 'successes':summary['successes'], 'failures':summary['failures'],
@@ -228,6 +230,8 @@ def export_csv(data):
         for name, values in row['metrics'].items():
             for stat, value in values.items():record[name+'_'+stat]=value
         record['speculative_acceptance_percent'] = row.get('speculative_acceptance_percent')
+        for key in ('stopped_for_memory_or_missing_telemetry','stopped_for_image_failure'):
+            record[key] = row.get(key,False)
         record['minimum_available_gib'] = json.dumps(row['minimum_available_gib'],sort_keys=True)
         records.append(record)
     stream=io.StringIO()

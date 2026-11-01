@@ -61,6 +61,7 @@ The same reasoning option goes to token counting, correctness checks, and genera
 This option does not change Hermes settings or the server default.
 
 ```sh
+mkdir -p runs
 python3 -m sparkbench inspect --profile profiles/dual-tensorfold.local.json
 python3 -m sparkbench check --profile profiles/dual-tensorfold.local.json --output runs/tf-correctness.json
 python3 -m sparkbench run --profile profiles/dual-tensorfold.local.json \
@@ -142,6 +143,7 @@ Each run writes `results.json` and raw `samples.jsonl`. Reports include:
 
 Available CPU RAM and GPU allocations can overlap on unified-memory hardware. Do not add them.
 A sampled minimum is not a hardware guarantee. Missing node measurements or a memory-floor breach stop subsequent rounds.
+CSV and portable comparison records retain these stop flags, even if all requests in the active round completed.
 The suite does not kill a shared engine. Deployment profiling needs its own engine-specific memory guard.
 Private prompt bodies, response text, tool arguments, and authorization headers are not written to results.
 Timings cover the request from this test client through the configured gateway. They exclude Hermes tool execution and message delivery.
