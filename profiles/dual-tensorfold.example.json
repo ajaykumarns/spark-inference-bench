@@ -1,0 +1,29 @@
+{
+  "name": "glm-tensorfold-sharded-256k-no-reasoning",
+  "engine": "tensorfold",
+  "topology": "dual",
+  "tensor_parallel_size": 2,
+  "context_tokens": 262144,
+  "model": "garuda/glm-5.3-flash",
+  "tokenizer_model": "glm-5.3-flash",
+  "endpoint": "http://spark01:8080/v1/chat/completions",
+  "tokenize_endpoint": "http://127.0.0.1:8001/tokenize",
+  "metrics_endpoint": "http://127.0.0.1:8001/metrics",
+  "health_endpoint": "http://127.0.0.1:8001/health",
+  "backend_key_file": "/home/spark-user/spark-cluster/vllm/api.env",
+  "mtp_enabled": false,
+  "speculative_method": "dflash2",
+  "supports_cache_salt": false,
+  "request_parameters": {"reasoning_effort": "none"},
+  "expected_runtime_flags": {"--context": "262144", "--tp": "2", "--parallel": "8"},
+  "expected_memory_environment": {"TF_GLM_KV_SHARD": "1", "TF_GLM_KV": "fp8", "TF_GLM_DENSE": "q4"},
+  "request_timeout_s": 2400,
+  "sample_interval_s": 2,
+  "nodes": [
+    {"id": "spark01", "local": true, "minimum_available_gib": 10,
+     "containers": ["garuda-glm-5.3-flash"],
+     "model_path": "/home/spark-user/spark-cluster/models/glm-5.3-flash-exl3-tensorfold"},
+    {"id": "spark02", "ssh": "spark02", "minimum_available_gib": 10,
+     "containers": ["garuda-glm-5.3-flash"]}
+  ]
+}
