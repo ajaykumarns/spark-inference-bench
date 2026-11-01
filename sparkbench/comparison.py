@@ -28,6 +28,8 @@ def metric_sum(metrics, family, label=None):
 
 def cache_capacity(metrics):
     import re
+    if 'tensorfold_health:pool_tokens' in metrics:
+        return int(metrics['tensorfold_health:pool_tokens'])
     for key in metrics:
         if key.split('{')[0] == 'vllm:cache_config_info':
             match = re.search(r'(?:\{|,)kv_cache_size_tokens="(\d+)"', key)
@@ -59,10 +61,10 @@ def cache_changes(before, after):
 def _safe_runtime(data):
     result = []
     for item in data.get('actual_runtime', []):
-        result.append({k: item.get(k) for k in ('context', 'tp', 'max_sequences', 'image_id', 'mtp_configured')})
+        result.append({k: item.get(k) for k in ('engine', 'context', 'tp', 'max_sequences', 'image_id', 'mtp_configured', 'speculative_method')})
     for node, info in data.get('before',{}).get('nodes',{}).items():
         for container in info.get('containers',{}).values():
-            if container.get('running') and '--max-model-len' in container.get('runtime_flags',{}):
+            if container.get('running') and any(k in container.get('runtime_flags',{}) for k in ('--max-model-len','--context')):
                 result.append({'node':node,'flags':container['runtime_flags'],
                                'structured_options':container.get('structured_runtime_options',{}),
                                'memory_environment':container.get('memory_environment',{}),
@@ -103,6 +105,9 @@ def normalize_suite(data, spec, run_id):
         start = raw.get('metrics_before', {}); end = raw.get('metrics_after', {})
         drafted = metric_sum(delta, 'vllm:spec_decode_num_draft_tokens_total')
         accepted = metric_sum(delta, 'vllm:spec_decode_num_accepted_tokens_total')
+        if drafted is None:
+            drafted = metric_sum(delta, 'tensorfold:mtp_drafted_total')
+            accepted = metric_sum(delta, 'tensorfold:mtp_accepted_total')
         fs = metric_sum(delta, 'vllm:kv_offload_tiering_read_bytes_total', 'tier="1:fs"')
         failures = metric_sum(delta, 'vllm:kv_offload_tiering_promotion_allocation_failures_total')
         # Native cache counters are created lazily. Absent series still remain unknown.
@@ -121,6 +126,8 @@ def normalize_suite(data, spec, run_id):
                              'cached_prompt_tokens': (usage.get('prompt_tokens_details') or {}).get('cached_tokens'),
                              'error_type': r.get('error') if r.get('error') in ('HTTPError','TimeoutError','URLError') else None})
         rows.append({'id': f'{run_id}:{index}', 'run_id': run_id, 'approach_id':spec['approach_id'],
+                     'stopped_for_memory_or_missing_telemetry':bool(data.get('stopped_for_memory_or_missing_telemetry')),
+                     'stopped_for_image_failure':bool(data.get('stopped_for_image_failure')),
                      'workload_id':spec['workload_id'], 'phase':raw['phase'],
                      'condition':_condition(raw['phase'],spec.get('conditions',{})),
                      'clients':raw['target_clients'], 'successes':summary['successes'], 'failures':summary['failures'],
@@ -136,7 +143,8 @@ def normalize_suite(data, spec, run_id):
                      'checkpoint_eviction_events':None,
                      'filesystem_read_gib':fs/GIB if fs is not None else None,
                      'promotion_failures':failures,
-                     'mtp_acceptance_percent':100*accepted/drafted if drafted and accepted is not None else None,
+                     'speculative_acceptance_percent':100*accepted/drafted if drafted and accepted is not None else None,
+                     'mtp_acceptance_percent':100*accepted/drafted if drafted and accepted is not None and all(x.get('mtp_configured') for x in data.get('actual_runtime',[])) else None,
                      'host_oom_kill_delta':oom,'counter_reset_count':len(raw.get('engine_counter_change',{}).get('reset_series',[])),
                      'node_cache_changes':cache_changes(start,end), 'requests':requests,
                      'image':{k:(raw.get('image') or {}).get(k) for k in ('ok','seconds')},
@@ -166,7 +174,7 @@ def normalize_legacy(data, spec, run_id):
                      'peak_running':memory.get('peak_engine_running'),'peak_waiting':memory.get('peak_engine_waiting'),
                      'engine_preemptions':None,'gpu_eviction_events':r.get('observed_gpu_block_eviction_counter'),
                      'checkpoint_eviction_events':r.get('checkpoint_cache_counter_delta',{}).get('evicted'),
-                     'filesystem_read_gib':None,'promotion_failures':None,'mtp_acceptance_percent':None,
+                     'filesystem_read_gib':None,'promotion_failures':None,'speculative_acceptance_percent':None,'mtp_acceptance_percent':None,
                      'host_oom_kill_delta':{},'counter_reset_count':None,'node_cache_changes':{},'legacy_node_cache':r.get('cache',{}),
                      'requests':[],'image':{},'note':spec.get('note','')})
     return rows
@@ -221,6 +229,9 @@ def export_csv(data):
         record = {k:row[k] for k in ('id','approach_id','workload_id','condition','phase','clients','successes','failures','prompt_tokens','completion_tokens','prompt_reuse_percent','aggregate_output_tps','peak_running','peak_waiting','engine_preemptions','gpu_eviction_events','checkpoint_eviction_events','filesystem_read_gib','promotion_failures','mtp_acceptance_percent')}
         for name, values in row['metrics'].items():
             for stat, value in values.items():record[name+'_'+stat]=value
+        record['speculative_acceptance_percent'] = row.get('speculative_acceptance_percent')
+        for key in ('stopped_for_memory_or_missing_telemetry','stopped_for_image_failure'):
+            record[key] = row.get(key,False)
         record['minimum_available_gib'] = json.dumps(row['minimum_available_gib'],sort_keys=True)
         records.append(record)
     stream=io.StringIO()

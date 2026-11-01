@@ -7,9 +7,13 @@ from .transport import request_json
 
 
 def check(profile):
+    from .runner import request_parameters
     nonce = uuid.uuid4().hex
     base = {'model': profile['model'], 'temperature': 0, 'max_tokens': 128,
             'chat_template_kwargs': {'enable_thinking': False}, 'cache_salt': nonce}
+    base.update(request_parameters(profile))
+    if profile.get('supports_cache_salt') is False:
+        base.pop('cache_salt')
     tool = {'type': 'function', 'function': {'name': 'record_result', 'description': 'Record the supplied test value.',
             'parameters': {'type': 'object', 'properties': {'value': {'type': 'integer'}}, 'required': ['value'], 'additionalProperties': False}}}
     cases = [

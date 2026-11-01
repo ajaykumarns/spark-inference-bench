@@ -10,7 +10,22 @@ from pathlib import Path
 
 SAFE_FLAGS = {'--tensor-parallel-size', '--max-model-len', '--max-num-seqs', '--max-num-batched-tokens',
               '--kv-cache-memory-bytes', '--gpu-memory-utilization', '--load-format', '--linear-backend',
-              '--moe-backend', '--mamba-cache-mode', '--kv-cache-dtype', '--recurrent-checkpoint-policy'}
+              '--moe-backend', '--mamba-cache-mode', '--kv-cache-dtype', '--recurrent-checkpoint-policy',
+              '--tp', '--context', '--parallel', '--rank', '--max-tokens', '--drafter'}
+
+
+def runtime_identity(argv, flags, environment, structured):
+    if all(k in flags for k in ('--context', '--parallel', '--tp')):
+        drafter = flags.get('--drafter', 'none')
+        method = ('dflash2' if drafter != 'none' else
+                  'mtp' if environment.get('TF_GLM_MTP', '0') != '0' else None)
+        return {'runtime_engine':'tensorfold',
+                'speculative_method':None if '--no-drafts' in argv else method}
+    if '--max-model-len' in flags:
+        method = (structured.get('--speculative-config', {}).get('method', 'mtp')
+                  if '--speculative-config' in argv else None)
+        return {'runtime_engine':'vllm', 'speculative_method':method}
+    return {}
 
 
 def disk_inventory(path):
@@ -82,9 +97,13 @@ def probe(spec):
                    'pid': c['State']['Pid'], 'structured_runtime_options': structured}
             limits = c.get('HostConfig', {})
             row['host_limits'] = {k: limits.get(k) for k in ('Memory', 'MemorySwap', 'IpcMode', 'ShmSize')}
-            allowed_env = {'PYTORCH_ALLOC_CONF', 'VLLM_SSM_CONV_STATE_LAYOUT', 'VLLM_PLE_TABLE_MEMORY'}
+            allowed_env = {'PYTORCH_ALLOC_CONF', 'VLLM_SSM_CONV_STATE_LAYOUT', 'VLLM_PLE_TABLE_MEMORY',
+                           'TF_GLM_KV', 'TF_GLM_DENSE', 'TF_GLM_KV_SHARD', 'TF_GLM_CACHE_GIB',
+                           'TF_GLM_CACHE_ENTRIES', 'TF_GLM_MULTI_WINDOW', 'TF_GLM_MTP',
+                           'TENSORFOLD_MEMORY_RESERVE_GIB'}
             row['memory_environment'] = dict(v.split('=', 1) for v in c['Config'].get('Env', [])
                                              if '=' in v and v.split('=', 1)[0] in allowed_env)
+            row.update(runtime_identity(argv, flags, row['memory_environment'], structured))
             pid = c['State']['Pid']
             if pid:
                 cg_lines = Path(f'/proc/{pid}/cgroup').read_text().splitlines()

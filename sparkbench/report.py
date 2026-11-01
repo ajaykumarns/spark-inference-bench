@@ -12,6 +12,8 @@ def rows(paths):
         for r in d['rounds']:
             s = r['summary']; t = s['timings']
             output.append({'profile': d['profile'], 'topology': d['topology'], 'image_id': runtime['image_id'],
+                           'stopped_for_memory_or_missing_telemetry': bool(d.get('stopped_for_memory_or_missing_telemetry')),
+                           'stopped_for_image_failure': bool(d.get('stopped_for_image_failure')),
                            'context_tokens_requested': d['context_tokens'], 'context_tokens_actual': runtime['context'],
                            'clients': r['target_clients'], 'peak_engine_running': r['peak_engine_running'],
                            'with_image': d.get('with_image', False),

@@ -31,6 +31,17 @@ def family_sum(metrics, family):
     return sum(v for k, v in metrics.items() if k.split('{')[0] == family)
 
 
+def engine_requests(metrics, state):
+    """Use a measured engine gauge; an absent gauge is unknown, not zero."""
+    families = {'running': ('vllm:num_requests_running', 'tensorfold:requests_running'),
+                'waiting': ('vllm:num_requests_waiting', 'tensorfold:requests_waiting')}
+    for family in families[state]:
+        values = [v for k, v in metrics.items() if k.split('{')[0] == family]
+        if values:
+            return sum(values)
+    return None
+
+
 def counter_delta(before, after):
     result = {}; resets = []
     for key, value in after.items():

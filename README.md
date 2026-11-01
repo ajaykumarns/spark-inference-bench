@@ -44,6 +44,37 @@ The suite rejects a mismatch in either direction. Results retain the MTP method 
 It refuses a requested context larger than the running server supports.
 Requesting eight clients does not prove eight engine slots ran at once. Results retain requested clients and sampled running/waiting requests separately.
 
+### TensorFold
+
+Use `profiles/dual-tensorfold.example.json` for a two-device GLM deployment with DFlash2 and cache sharding.
+Copy it to an ignored `*.local.json` file and set the site paths and gateway URL.
+The probe reads TensorFold's `--context`, `--tp`, and `--parallel` flags on each device.
+It records DFlash2 separately from MTP and checks the requested cache environment on both devices.
+Native TensorFold metrics supply active requests, waiting requests, shared token capacity, and draft acceptance.
+The shared token capacity already covers both devices. Do not multiply it by the device count.
+
+This TensorFold build ignores `cache_salt`. Set `supports_cache_salt` to `false` and use `--cache-mode observed`.
+The suite refuses fresh-namespace mode for that profile. It retains measured reuse for every pass.
+A first pass is not proof of a cold cache. The suite does not change prompts or clear other callers' caches.
+The example sets `request_parameters.reasoning_effort` to `none` for a throughput test.
+The same reasoning option goes to token counting, correctness checks, and generation.
+This option does not change Hermes settings or the server default.
+
+```sh
+mkdir -p runs
+python3 -m sparkbench inspect --profile profiles/dual-tensorfold.local.json
+python3 -m sparkbench check --profile profiles/dual-tensorfold.local.json --output runs/tf-correctness.json
+python3 -m sparkbench run --profile profiles/dual-tensorfold.local.json \
+  --clients 1,2,4,8 --context-tokens 262144 --prompt-tokens 8192 \
+  --output-tokens 256 --repeats 3 --cache-mode observed --output runs/tf-short
+python3 -m sparkbench run --profile profiles/dual-tensorfold.local.json \
+  --clients 8 --context-tokens 262144 --prompt-tokens 261888 \
+  --output-tokens 256 --repeats 2 --cache-mode observed --output runs/tf-full-context
+```
+
+The second case budgets the full context across eight distinct generated histories.
+It can take much longer than the short-input case. Both devices must remain above the profile's memory floor.
+
 ## Workloads and cache conditions
 
 Synthetic workloads use a fixed generator seed and different histories for every client. The tokenizer API calibrates input length.
@@ -112,6 +143,7 @@ Each run writes `results.json` and raw `samples.jsonl`. Reports include:
 
 Available CPU RAM and GPU allocations can overlap on unified-memory hardware. Do not add them.
 A sampled minimum is not a hardware guarantee. Missing node measurements or a memory-floor breach stop subsequent rounds.
+CSV and portable comparison records retain these stop flags, even if all requests in the active round completed.
 The suite does not kill a shared engine. Deployment profiling needs its own engine-specific memory guard.
 Private prompt bodies, response text, tool arguments, and authorization headers are not written to results.
 Timings cover the request from this test client through the configured gateway. They exclude Hermes tool execution and message delivery.

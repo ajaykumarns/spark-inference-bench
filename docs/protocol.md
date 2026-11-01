@@ -45,6 +45,7 @@ Changing the serving image or cache backend means the comparison covers more tha
 
 ## Current profiles
 
+- TensorFold example: GLM-5.3-Flash EXL3 with DFlash2, FP8 KV, cache sharding, context 262,144, and eight slots. The throughput profile disables reasoning per request. Use observed-cache mode and native TensorFold metrics.
 - Dual: official vLLM 0.32.0 with LMCache 0.5.6. Context 262,144. Eight requested clients.
 - Selected single: installed B12X runtime, FP4-Local, MTP4, disk PLE storage, 24 GiB GPU-only conversation cache. Context 131,072. Eight requested clients.
 - Single SSD comparison: FP4-Local, MTP4, GPU20 + CPU4 staging + filesystem. Context 131,072. Eight requested clients.

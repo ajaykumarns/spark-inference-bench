@@ -117,6 +117,23 @@ class HttpSuiteTests(unittest.TestCase):
             execute(self.profile, [3], 131072, 64, 32, 1, self.root/'run')
         self.assertEqual(self.peak, 0)
 
+    def test_tensorfold_native_metrics_report_real_overlap(self):
+        from sparkbench.runner import snapshot as original
+        def native(*args, **kwargs):
+            data=original(*args, **kwargs)
+            container=data['nodes']['node']['containers']['engine']
+            container['runtime_flags']={'--context':'4096','--tp':'1','--parallel':'3'}
+            container['speculative_method']='dflash2'
+            data['engine_metrics']={'tensorfold:requests_running':self.active,
+                                    'tensorfold:requests_waiting':0}
+            return data
+        self.profile.update(engine='tensorfold',speculative_method='dflash2',supports_cache_salt=False,
+                            request_parameters={'reasoning_effort':'none'})
+        with patch('sparkbench.runner.snapshot',native),patch('sparkbench.telemetry.snapshot',native):
+            data=execute(self.profile,[3],4096,64,32,1,self.root/'tf',cache_mode='observed')
+        self.assertEqual(data['actual_runtime'][0]['speculative_method'],'dflash2')
+        self.assertTrue(all(r['summary']['successes']==3 and r['peak_engine_running']==3 for r in data['rounds']))
+
     def test_mtp_requires_an_explicit_matching_profile(self):
         from sparkbench.runner import snapshot as base_snapshot
         def mtp_snapshot(*args, **kwargs):
