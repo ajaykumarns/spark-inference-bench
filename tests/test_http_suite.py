@@ -74,6 +74,31 @@ class HttpSuiteTests(unittest.TestCase):
         execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run', p)
         self.assertNotIn('PRIVATE-PROMPT', (self.root/'run/results.json').read_text())
 
+    def test_short_private_input_is_rejected_before_generation(self):
+        with self.assertRaisesRegex(ValueError,'shorter'):
+            execute(self.profile,[1],4096,100,32,1,self.root/'short',
+                    [{'messages':[{'role':'user','content':'tiny'}]}],min_prompt_tokens=90)
+        self.assertEqual(self.peak,0)
+
+    def test_actual_usage_must_meet_input_and_output_floors(self):
+        d=execute(self.profile,[1],4096,64,32,1,self.root/'invalid',min_prompt_tokens=60,min_output_tokens=20)
+        self.assertTrue(d['stopped_for_invalid_measurement'])
+        self.assertEqual(len(d['rounds']),1)
+        self.assertEqual(d['rounds'][0]['summary']['failures'],1)
+        self.assertEqual(len(d['rounds'][0]['requests'][0]['measurement_errors']),2)
+
+    def test_synthetic_identity_and_sampling_options_are_saved(self):
+        self.profile['request_options']={'temperature':1,'top_p':.95,'chat_template_kwargs':{'enable_thinking':True}}
+        d=execute(self.profile,[1],4096,200,32,1,self.root/'code',synthetic_workload='code-review')
+        self.assertEqual(len(d['corpus_metadata'][0]['prepared_sha256']),64)
+        self.assertEqual(d['request_options']['temperature'],1)
+        self.assertNotIn('def validate_record_',json.dumps(d))
+
+    def test_sampling_options_cannot_override_input_or_token_limit(self):
+        self.profile['request_options']={'max_tokens':100000}
+        with self.assertRaises(ValueError):execute(self.profile,[1],4096,64,32,1,self.root/'bad')
+        self.assertEqual(self.peak,0)
+
     def test_foreground_probe_starts_after_background_clients(self):
         self.profile['client_start_delays_s'] = {'3': .05}
         d = execute(self.profile, [3], 4096, 64, 32, 1, self.root/'run')

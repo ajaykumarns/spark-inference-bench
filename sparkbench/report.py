@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+import statistics
 from pathlib import Path
 
 
@@ -11,7 +12,20 @@ def rows(paths):
         runtime = d['actual_runtime'][0]
         for r in d['rounds']:
             s = r['summary']; t = s['timings']
-            output.append({'profile': d['profile'], 'topology': d['topology'], 'image_id': runtime['image_id'],
+            usage = [x.get('usage') or {} for x in r.get('requests',[])]
+            inputs = [x['prompt_tokens'] for x in usage if type(x.get('prompt_tokens')) is int]
+            outputs = [x['completion_tokens'] for x in usage if type(x.get('completion_tokens')) is int]
+            reuse = s.get('weighted_prompt_reuse_percent')
+            observed_cache = 'unknown' if reuse is None else 'cold' if reuse<=1 else 'cached' if reuse>=90 else 'partial'
+            output.append({'profile': d['profile'], 'topology': d['topology'], 'image_id': runtime.get('image_id'),
+                           'engine':runtime.get('engine'),'model_file':runtime.get('model_file'),
+                           'observed_cache_condition':observed_cache,
+                           'prompt_token_budget':d.get('prompt_token_budget'),
+                           'actual_input_tokens_min':min(inputs) if inputs else None,
+                           'actual_input_tokens_median':statistics.median(inputs) if inputs else None,
+                           'actual_input_tokens_max':max(inputs) if inputs else None,
+                           'actual_output_tokens_min':min(outputs) if outputs else None,
+                           'actual_output_tokens_max':max(outputs) if outputs else None,
                            'context_tokens_requested': d['context_tokens'], 'context_tokens_actual': runtime['context'],
                            'clients': r['target_clients'], 'peak_engine_running': r['peak_engine_running'],
                            'with_image': d.get('with_image', False),

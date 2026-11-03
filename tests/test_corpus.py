@@ -9,6 +9,17 @@ class CorpusTests(unittest.TestCase):
         self.assertNotEqual(a['messages'], b['messages']); self.assertLessEqual(ma['prompt_tokens_before_generation'], 200)
         self.assertEqual(a, calibrated_synthetic(0, 200, 17, count)[0])
 
+    def test_code_review_matches_budget_and_starts_each_size_with_new_prefix(self):
+        count = lambda b: sum(len(m['content'].split()) for m in b['messages'])
+        a, ma = calibrated_synthetic(0,200,17,count,'code-review')
+        b, mb = calibrated_synthetic(0,400,17,count,'code-review')
+        self.assertGreaterEqual(ma['prompt_tokens_before_generation'],168)
+        self.assertLessEqual(ma['prompt_tokens_before_generation'],200)
+        self.assertIn('def validate_record_',a['messages'][1]['content'])
+        self.assertNotEqual(a['messages'][0],b['messages'][0])
+        self.assertEqual(a,calibrated_synthetic(0,200,17,count,'code-review')[0])
+        self.assertNotEqual(a,calibrated_synthetic(0,200,18,count,'code-review')[0])
+
     def test_trim_starts_at_user_and_keeps_tool_group(self):
         body = {'messages': [{'role': 'system', 'content': 'system'},
                              {'role': 'user', 'content': 'old '*200},

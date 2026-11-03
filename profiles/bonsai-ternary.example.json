@@ -1,0 +1,39 @@
+{
+  "name": "bonsai-pq2-long",
+  "topology": "single",
+  "tensor_parallel_size": 1,
+  "context_tokens": 262144,
+  "mtp_enabled": false,
+  "model": "bonsai-bench",
+  "expected_model_file": "Ternary-Bonsai-2-27B-PQ2_0.gguf",
+  "endpoint": "http://127.0.0.1:18890/v1/chat/completions",
+  "tokenizer_api": "llama.cpp",
+  "template_endpoint": "http://127.0.0.1:18890/apply-template",
+  "tokenize_endpoint": "http://127.0.0.1:18890/tokenize",
+  "metrics_endpoint": "http://127.0.0.1:18890/metrics",
+  "running_metric": "llamacpp:requests_processing",
+  "waiting_metric": "llamacpp:requests_deferred",
+  "request_timeout_s": 1800,
+  "sample_interval_s": 1,
+  "request_options": {
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 20,
+    "min_p": 0.05,
+    "presence_penalty": 0.0,
+    "repeat_penalty": 1.0,
+    "seed": 42,
+    "chat_template_kwargs": {"enable_thinking": true}
+  },
+  "nodes": [{
+    "id": "spark02",
+    "local": true,
+    "minimum_available_gib": 10,
+    "containers": [],
+    "processes": [{
+      "id": "model",
+      "engine": "llama.cpp",
+      "identity_file": "/srv/benchmark/model-identity.json"
+    }]
+  }]
+}

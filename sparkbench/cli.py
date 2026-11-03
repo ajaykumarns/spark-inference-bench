@@ -17,8 +17,11 @@ def main(argv=None):
     run.add_argument('--profile', required=True)
     run.add_argument('--clients', default='8', help='Comma-separated concurrent client counts, e.g. 1,2,4,8')
     run.add_argument('--context-tokens', type=int)
-    run.add_argument('--prompt-tokens', type=int, default=8192)
-    run.add_argument('--output-tokens', type=int, default=256)
+    run.add_argument('--prompt-tokens', type=int, default=98304)
+    run.add_argument('--min-prompt-tokens', type=int, default=0, help='Reject prepared or measured inputs below this count')
+    run.add_argument('--min-output-tokens', type=int, default=0, help='Reject missing or shorter generated outputs')
+    run.add_argument('--synthetic-workload', choices=('numbers','code-review'), default='code-review')
+    run.add_argument('--output-tokens', type=int, default=512)
     run.add_argument('--repeats', type=int, default=3)
     run.add_argument('--seed', type=int, default=17)
     run.add_argument('--corpus', help='External private JSON payload list. Never copied into results.')
@@ -143,7 +146,8 @@ def main(argv=None):
                 data = execute(profile, [int(x) for x in args.clients.split(',')],
                                args.context_tokens or profile['context_tokens'], args.prompt_tokens,
                                args.output_tokens, args.repeats, directory, args.corpus,
-                               args.cache_mode, args.allow_restart, args.seed, args.with_image, args.history_fit)
+                               args.cache_mode, args.allow_restart, args.seed, args.with_image, args.history_fit,
+                               args.synthetic_workload,args.min_prompt_tokens,args.min_output_tokens)
                 print(json.dumps({'results': str(Path(directory).resolve()), 'rounds': len(data['rounds'])}))
                 if data.get('stopped_for_memory_or_missing_telemetry') or data.get('stopped_for_image_failure') or any(r['summary']['failures'] for r in data['rounds']):
                     return 1

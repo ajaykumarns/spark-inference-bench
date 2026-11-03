@@ -59,7 +59,7 @@ def cache_changes(before, after):
 def _safe_runtime(data):
     result = []
     for item in data.get('actual_runtime', []):
-        result.append({k: item.get(k) for k in ('context', 'tp', 'max_sequences', 'image_id', 'mtp_configured')})
+        result.append({k: item.get(k) for k in ('engine','model_file','executable_sha256','model_sha256','context', 'tp', 'max_sequences', 'image_id', 'mtp_configured')})
     for node, info in data.get('before',{}).get('nodes',{}).items():
         for container in info.get('containers',{}).values():
             if container.get('running') and '--max-model-len' in container.get('runtime_flags',{}):
@@ -120,7 +120,16 @@ def normalize_suite(data, spec, run_id):
                              'prompt_tokens': usage.get('prompt_tokens'), 'completion_tokens': usage.get('completion_tokens'),
                              'cached_prompt_tokens': (usage.get('prompt_tokens_details') or {}).get('cached_tokens'),
                              'error_type': r.get('error') if r.get('error') in ('HTTPError','TimeoutError','URLError') else None})
+        inputs = [r['prompt_tokens'] for r in requests if type(r.get('prompt_tokens')) is int]
+        reuse = summary.get('weighted_prompt_reuse_percent')
+        observed_cache = 'unknown' if reuse is None else 'cold' if reuse<=1 else 'cached' if reuse>=90 else 'partial'
+        claimed_cache = spec.get('conditions',{}).get(raw['phase'])
+        if claimed_cache in ('cold','cached') and claimed_cache != observed_cache:
+            raise ValueError('Claimed cache condition is not supported by measured token reuse')
         rows.append({'id': f'{run_id}:{index}', 'run_id': run_id, 'approach_id':spec['approach_id'],
+                     'actual_input_tokens_min':min(inputs) if inputs else None,
+                     'actual_input_tokens_max':max(inputs) if inputs else None,
+                     'observed_cache_condition':observed_cache,
                      'workload_id':spec['workload_id'], 'phase':raw['phase'],
                      'condition':_condition(raw['phase'],spec.get('conditions',{})),
                      'clients':raw['target_clients'], 'successes':summary['successes'], 'failures':summary['failures'],
@@ -181,7 +190,7 @@ def build(manifest, base=Path('.')):
     approaches = {x['id'] for x in output['approaches']}; workloads = {x['id'] for x in output['workloads']}
     if len(approaches)!=len(output['approaches']) or len(workloads)!=len(output['workloads']):
         raise ValueError('Approach and workload IDs must be unique')
-    identities = {}
+    identities = {}; controls = {}
     for n, source in enumerate(manifest['sources']):
         if source['approach_id'] not in approaches or source['workload_id'] not in workloads:
             raise ValueError('Source references an unknown approach or workload')
@@ -203,6 +212,13 @@ def build(manifest, base=Path('.')):
             if group in identities and identities[group] != identity:
                 raise ValueError('Prepared corpus differs within identity group: '+group)
             identities[group] = identity; checked = True
+        control_group = source.get('controls_group')
+        if control_group:
+            evidence = {k:data.get(k) for k in ('context_tokens','prompt_token_budget','output_token_limit',
+                        'target_clients','synthetic_workload','request_options')}
+            if control_group in controls and controls[control_group] != evidence:
+                raise ValueError('Request controls differ within controls group: '+control_group)
+            controls[control_group] = evidence
         output['rows'].extend(rows)
         output['runs'].append({'id':run_id,'source_name':p.name,'source_file_sha256':hashlib.sha256(raw).hexdigest(),
                                'started_at_utc':data.get('started_at_utc'),'suite_git_commit':data.get('suite_git_commit'),
@@ -219,6 +235,7 @@ def export_csv(data):
     records = []
     for row in data['rows']:
         record = {k:row[k] for k in ('id','approach_id','workload_id','condition','phase','clients','successes','failures','prompt_tokens','completion_tokens','prompt_reuse_percent','aggregate_output_tps','peak_running','peak_waiting','engine_preemptions','gpu_eviction_events','checkpoint_eviction_events','filesystem_read_gib','promotion_failures','mtp_acceptance_percent')}
+        record.update({k:row.get(k) for k in ('actual_input_tokens_min','actual_input_tokens_max','observed_cache_condition')})
         for name, values in row['metrics'].items():
             for stat, value in values.items():record[name+'_'+stat]=value
         record['minimum_available_gib'] = json.dumps(row['minimum_available_gib'],sort_keys=True)

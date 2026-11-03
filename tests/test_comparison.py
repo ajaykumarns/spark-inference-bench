@@ -24,6 +24,20 @@ def fixture():
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_explicit_cold_claim_requires_measured_cold_cache(self):
+        self.manifest['sources'][0]['conditions']={'repeat-1':'cold'}
+        with self.assertRaisesRegex(ValueError,'cache condition'):build(self.manifest,self.base)
+
+    def test_control_group_rejects_sampling_or_output_mismatch(self):
+        data=fixture();data['request_options']={'temperature':1};data['output_token_limit']=512
+        (self.base/'a.json').write_text(json.dumps(data))
+        data['request_options']={'temperature':0}
+        (self.base/'b.json').write_text(json.dumps(data))
+        manifest={'workloads':[{'id':'long'}],'approaches':[{'id':'one'},{'id':'two'}],
+                  'sources':[{'path':'a.json','approach_id':'one','workload_id':'long','controls_group':'same'},
+                             {'path':'b.json','approach_id':'two','workload_id':'long','controls_group':'same'}]}
+        with self.assertRaisesRegex(ValueError,'Request controls differ'):build(manifest,self.base)
+
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.base=Path(self.tmp.name)
         (self.base/'result.json').write_text(json.dumps(fixture()))

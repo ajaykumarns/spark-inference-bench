@@ -23,12 +23,14 @@ python3 -m sparkbench inspect --profile profiles/single.local.json
 python3 -m sparkbench check --profile profiles/single.local.json --output correctness.json
 python3 -m sparkbench run --profile profiles/single.local.json \
   --context-tokens 131072 --clients 1,2,4,8 \
-  --prompt-tokens 8192 --output-tokens 256 --repeats 3 \
+  --prompt-tokens 98304 --min-prompt-tokens 98240 \
+  --output-tokens 512 --min-output-tokens 512 --repeats 2 \
   --output runs/single-short
 
 python3 -m sparkbench run --profile profiles/dual.local.json \
   --context-tokens 262144 --clients 1,2,4,8 \
-  --prompt-tokens 8192 --output-tokens 256 --repeats 3 \
+  --prompt-tokens 98304 --min-prompt-tokens 98240 \
+  --output-tokens 512 --min-output-tokens 512 --repeats 2 \
   --output runs/dual-short
 
 python3 -m sparkbench report runs/single-short/results.json \
@@ -201,3 +203,60 @@ python3 -m sparkbench dashboard reports/my-study/comparison.json --output dashbo
 Use `profiles/single-fp4-gpu.example.json` for the selected FP4-Local/MTP GPU-only case. An example is not a deployment script. `expected_runtime_flags` can refuse a different cache budget or recurrent checkpoint policy before generation. The CPU+SSD example is separate because it uses a different checkpoint policy and has different restoration behavior.
 
 See [dashboard use and data rules](docs/dashboard.md) and the [script reuse review](docs/script-reuse.md). The review maps investigation scripts to reusable commands. Private host deployment, model acquisition, and rollback scripts remain outside this measurement package.
+
+## Matched long-context comparisons
+
+The `run` CLI now defaults to a 96K input budget, a synthetic code-review
+workload, and 512 output tokens. The older number-list workload remains
+available explicitly as `--synthetic-workload numbers`. No private histories
+are needed for the code-review workload. Input sizes and seeds start with
+different prefixes, including on servers that ignore `cache_salt`.
+
+Use 96K (98,304), 128K (131,072), and 192K (196,608) input budgets within a
+256K server window. A configured 256K window does not mean a request contains
+256K input tokens. The CSV reports the requested input budget and the actual
+minimum, median, and maximum input counts from server usage.
+
+For a controlled test, run three independent seeds at each input size, with
+`--repeats 1` for one immediate repeat per first pass. Use exactly the same
+seeds and settings for both variants. Example for each deployed variant:
+
+```sh
+python3 -m sparkbench run --profile profiles/variant.local.json \
+  --clients 1 --context-tokens 262144 --prompt-tokens 98304 \
+  --min-prompt-tokens 98240 --output-tokens 512 --min-output-tokens 512 \
+  --synthetic-workload code-review --cache-mode observed --seed 101 \
+  --repeats 1 --output runs/variant-96k-seed101
+```
+
+Repeat with seeds 102 and 103, then with input budgets 131072 and 196608
+and minimum input counts 131008 and 196544. Minimum checks apply both before
+generation and to measured server usage. A short output or missing token count
+marks the request invalid and stops later rounds. These gates prevent short
+requests from being presented as long-context measurements.
+
+Observed cache labels use measured token reuse: at most 1% is `cold`, at least
+90% is `cached`, and intermediate reuse is `partial`. Missing reuse metadata is
+`unknown`. A first pass, a cache salt, or a repeated request alone proves no
+cache condition. CSV labels are independent of the requested phase name.
+
+Profiles may set `request_options` for explicit temperature, top-p, top-k,
+min-p, presence/repeat penalties, seed, and thinking controls. These are saved
+with results. They cannot override the model, messages, stream, or output cap.
+For llama.cpp, set `tokenizer_api` to `llama.cpp` and provide `template_endpoint`
+and `tokenize_endpoint`; the suite uses the running server's own chat template
+and tokenizer rather than a separate approximation.
+
+The comparison manifest supports `identity_group` for exact prepared-input
+fingerprints, including synthetic inputs, and `controls_group` for matching
+context, budgets, clients, workload, and request options. A mismatch refuses
+the comparison. Different tokenizers can produce different counts for the same
+text. Do not claim both identical text and identical token counts unless the
+recorded evidence establishes both.
+
+Keep runtime/recipe provenance, changes, model deployment, and restoration
+records beside results. The suite measures an already deployed endpoint; it
+does not choose or alter a model recipe. Report cold and cached trial medians
+and ranges separately. Three trials describe a first comparison; they do not
+establish reliable tail percentiles. Never infer a topology, packing, or MTP
+effect when the other runtime settings differ.
