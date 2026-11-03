@@ -1,5 +1,6 @@
 import copy
 import random
+import hashlib
 
 
 def synthetic_messages(client, words, seed):
@@ -10,7 +11,11 @@ def synthetic_messages(client, words, seed):
             {'role': 'user', 'content': content+'\nList integers from 1 to 120. Use digits and commas only.'}]
 
 
-def calibrated_synthetic(client, target_tokens, seed, count):
+def calibrated_synthetic(client, target_tokens, seed, count, workload='numbers'):
+    if workload == 'code-review':
+        return calibrated_code_review(client, target_tokens, seed, count)
+    if workload != 'numbers':
+        raise ValueError('Unknown synthetic workload')
     lo, hi = 1, target_tokens*2
     best = None
     while lo <= hi:
@@ -24,6 +29,39 @@ def calibrated_synthetic(client, target_tokens, seed, count):
     if best is None:
         raise ValueError('Prompt token target is too small for the template')
     return {'messages': best[0]}, {'client': client+1, 'prompt_tokens_before_generation': best[1], 'synthetic_seed': seed}
+
+
+def calibrated_code_review(client, target_tokens, seed, count):
+    """Deterministic, non-private code; each size/seed starts a distinct prefix."""
+    case = hashlib.sha256(f'code-review-v1:{client}:{seed}:{target_tokens}'.encode()).hexdigest()
+    rng = random.Random(seed+client)
+    blocks = []; size = 0
+    while size < target_tokens*12:
+        index = len(blocks)
+        token = f'{rng.getrandbits(64):016x}'
+        block = (f'def validate_record_{index}(record):\n'
+                 f'    """Validate record {token} and its retry policy."""\n'
+                 f'    expected = {index}\n'
+                 f'    attempts = record.get("attempts", {rng.randrange(1, 8)})\n'
+                 '    if record.get("id") != expected:\n        return False\n'
+                 '    return attempts > 0 and record.get("enabled", True)\n\n')
+        blocks.append(block); size += len(block)
+    source = ''.join(blocks)
+    def body(length):
+        return {'messages': [
+            {'role':'system', 'content':f'Benchmark case {case}. You are reviewing a synthetic Python module.'},
+            {'role':'user', 'content':source[:length]+'\nReview this module. Explain correctness risks and propose fixes for at least twenty functions. Include revised Python code.'}]}
+    lo, hi = 0, len(source); best = None
+    while lo <= hi:
+        middle = (lo+hi)//2; candidate = body(middle); tokens = count(candidate)
+        if tokens <= target_tokens:
+            best = (candidate,tokens); lo = middle+1
+        else:
+            hi = middle-1
+    if best is None or best[1] < target_tokens-32:
+        raise ValueError('Code-review input could not reach the requested token budget')
+    return best[0], {'client':client+1,'prompt_tokens_before_generation':best[1],
+                     'synthetic_seed':seed,'synthetic_workload':'code-review-v1'}
 
 
 def fit_private_body(body, budget, count, strategy='recent-turns'):
