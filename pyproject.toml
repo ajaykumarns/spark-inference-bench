@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "spark-inference-bench"
 version = "0.1.0"
 description = "Repeatable single and dual DGX Spark inference measurements and cache inventory"
 requires-python = ">=3.11"
+license = "LicenseRef-MITNC-1.0"
+license-files = ["LICENSE"]
 dependencies = []
 
 [project.scripts]

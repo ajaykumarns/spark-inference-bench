@@ -201,3 +201,7 @@ python3 -m sparkbench dashboard reports/my-study/comparison.json --output dashbo
 Use `profiles/single-fp4-gpu.example.json` for the selected FP4-Local/MTP GPU-only case. An example is not a deployment script. `expected_runtime_flags` can refuse a different cache budget or recurrent checkpoint policy before generation. The CPU+SSD example is separate because it uses a different checkpoint policy and has different restoration behavior.
 
 See [dashboard use and data rules](docs/dashboard.md) and the [script reuse review](docs/script-reuse.md). The review maps investigation scripts to reusable commands. Private host deployment, model acquisition, and rollback scripts remain outside this measurement package.
+
+## License
+
+This project is licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).
